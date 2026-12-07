@@ -447,18 +447,11 @@ function showError(msg){
   setTimeout(()=>els.codeInput.classList.remove('error'), 500);
 }
 
-/* ============ SESSION STORAGE ============ */
-function saveSession(data){
-  try { localStorage.setItem('enigma_session', JSON.stringify(data)); } catch(e){}
-}
-function loadSession(){
-  try { const raw = localStorage.getItem('enigma_session'); return raw ? JSON.parse(raw) : null; } catch(e){ return null; }
-}
-function clearSession(){
-  try { localStorage.removeItem('enigma_session'); } catch(e){}
-}
+/* ============ SESSION ============ */
+function saveSession(data){ try{ localStorage.setItem('enigma_session', JSON.stringify(data)); }catch(e){} }
+function loadSession(){ try{ const r = localStorage.getItem('enigma_session'); return r?JSON.parse(r):null; }catch(e){ return null; } }
+function clearSession(){ try{ localStorage.removeItem('enigma_session'); }catch(e){} }
 
-/* ============ DEVICE ID ============ */
 function getDeviceId(){
   let id = localStorage.getItem('enigma_device_id');
   if(!id){
@@ -474,9 +467,7 @@ function getDeviceId(){
 async function ensureAnonymousAuth(){
   return new Promise((resolve, reject)=>{
     if(auth.currentUser){ resolve(auth.currentUser); return; }
-    const unsub = onAuthStateChanged(auth, user=>{
-      if(user){ unsub(); resolve(user); }
-    }, reject);
+    const unsub = onAuthStateChanged(auth, user=>{ if(user){ unsub(); resolve(user); } }, reject);
     signInAnonymously(auth).catch(reject);
   });
 }
@@ -501,10 +492,9 @@ async function handleLogin(){
     const chatId = chatDoc.id;
     const data = chatDoc.data();
 
-    // تحقق من الاستخدام
     if(data.used){
       if(data.deviceId === deviceId && data.uid === user.uid){
-        // نفس الجهاز، كمّل
+        // نفس الجهاز
       } else {
         throw new Error('هذا الكود مستخدم بالفعل على جهاز آخر');
       }
@@ -524,26 +514,14 @@ async function handleLogin(){
           if(!s.exists()) throw new Error('الشات غير موجود');
           const d = s.data();
           if(d.used){
-            if(d.deviceId !== deviceId || d.uid !== user.uid){
-              throw new Error('هذا الكود مستخدم بالفعل');
-            }
+            if(d.deviceId !== deviceId || d.uid !== user.uid) throw new Error('هذا الكود مستخدم بالفعل');
             return;
           }
-          tx.update(ref, {
-            used: true,
-            uid: user.uid,
-            deviceId: deviceId,
-            usedAt: serverTimestamp()
-          });
+          tx.update(ref, { used: true, uid: user.uid, deviceId: deviceId, usedAt: serverTimestamp() });
         });
       } catch(txErr){
         try {
-          await updateDoc(doc(db, 'chats', chatId), {
-            used: true,
-            uid: user.uid,
-            deviceId: deviceId,
-            usedAt: serverTimestamp()
-          });
+          await updateDoc(doc(db, 'chats', chatId), { used: true, uid: user.uid, deviceId: deviceId, usedAt: serverTimestamp() });
         } catch(upErr){
           throw new Error('فشل تفعيل الكود: ' + (upErr.code || upErr.message));
         }
@@ -557,12 +535,11 @@ async function handleLogin(){
     if(verifyData.deviceId !== deviceId) throw new Error('هذا الكود مربوط بجهاز آخر');
 
     const sessionData = {
-      chatId: chatId,
-      code: code,
+      chatId, code,
       serverSecret: data.serverSecret,
       codeSalt: data.codeSalt,
       uid: user.uid,
-      deviceId: deviceId,
+      deviceId,
       displayName: verifyData.displayName || 'Admin',
       createdAt: Date.now()
     };
@@ -587,7 +564,7 @@ async function handleLogin(){
   }
 }
 
-/* ============ RESTORE SESSION ============ */
+/* ============ RESTORE ============ */
 async function restoreSession(){
   const session = loadSession();
   if(!session) return false;
@@ -597,19 +574,15 @@ async function restoreSession(){
     State.user = user;
 
     const currentDeviceId = getDeviceId();
-    if(session.deviceId !== currentDeviceId){
-      clearSession();
-      UI.hideLoader();
-      return false;
-    }
+    if(session.deviceId !== currentDeviceId){ clearSession(); return false; }
 
     const chatRef = doc(db, 'chats', session.chatId);
     const chatSnap = await getDoc(chatRef);
-    if(!chatSnap.exists()){ clearSession(); UI.hideLoader(); return false; }
+    if(!chatSnap.exists()){ clearSession(); return false; }
     const chatData = chatSnap.data();
-    if(chatData.uid !== user.uid){ clearSession(); UI.hideLoader(); return false; }
-    if(chatData.deviceId !== currentDeviceId){ clearSession(); UI.hideLoader(); return false; }
-    if(!chatData.used){ clearSession(); UI.hideLoader(); return false; }
+    if(chatData.uid !== user.uid){ clearSession(); return false; }
+    if(chatData.deviceId !== currentDeviceId){ clearSession(); return false; }
+    if(!chatData.used){ clearSession(); return false; }
 
     const secret = session.code + ':' + session.serverSecret;
     State.key = await Crypto.deriveKey(secret, session.codeSalt);
@@ -733,7 +706,7 @@ async function handleSend(){
     });
     try {
       await updateDoc(doc(db,'chats',State.chatId), { lastMessageAt: serverTimestamp() });
-    } catch(e){ /* optional */ }
+    } catch(e){}
     const rect = els.sendBtn.getBoundingClientRect();
     Particles.burst(rect.left + rect.width/2, rect.top + rect.height/2, '#00e5a0', 26);
     if(State.chat?.deleteAdminOnReply){
@@ -783,9 +756,7 @@ document.addEventListener('keydown', e=>{
 /* ============ INIT ============ */
 (async ()=>{
   const restored = await restoreSession();
-  if(!restored){
-    UI.showScreen('login-screen');
-  }
+  if(!restored){ UI.showScreen('login-screen'); }
 })();
 </script>
 
