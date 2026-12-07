@@ -154,9 +154,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 #particles-canvas{position:fixed;inset:0;width:100%;height:100%;z-index:500;pointer-events:none}
 
 #app.blurred{filter:blur(20px) brightness(.4);transition:filter .3s var(--ease);pointer-events:none}
-.privacy-shield{position:fixed;inset:0;z-index:1500;background:var(--bg-0);display:none;align-items:center;justify-content:center;flex-direction:column;gap:16px;color:var(--text-dim)}
-.privacy-shield.show{display:flex}
-.privacy-shield svg{width:48px;height:48px;color:var(--accent);opacity:.6}
 </style>
 </head>
 <body>
@@ -226,9 +223,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
         </svg>
         <p>لا توجد رسائل بعد.<br>ابعت أول رسالة لبدء محادثة مشفرة.</p>
       </div>
-      <div id="typing-bubble" class="typing-bubble">
-        <span></span><span></span><span></span>
-      </div>
+      <div id="typing-bubble" class="typing-bubble"><span></span><span></span><span></span></div>
     </div>
 
     <div class="composer">
@@ -251,17 +246,9 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
   <div class="loader-text" id="loader-text">جاري التحقق</div>
 </div>
 
-<div id="privacy-shield" class="privacy-shield">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
-    <line x1="1" y1="1" x2="23" y2="23"/>
-  </svg>
-  <div>المحتوى محمي</div>
-</div>
-
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js";
-import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
+import { getAuth, signInAnonymously, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc,
   collection, addDoc, query, orderBy, where,
@@ -282,6 +269,8 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+
+try { await setPersistence(auth, browserLocalPersistence); } catch(e){}
 
 const Crypto = (() => {
   const enc = new TextEncoder();
@@ -308,7 +297,11 @@ const Crypto = (() => {
     const pt = await crypto.subtle.decrypt({name:'AES-GCM',iv,tagLength:128}, key, combined);
     return dec.decode(pt);
   }
-  return { deriveKey, encrypt, decrypt };
+  async function sha256(str){
+    const buf = await crypto.subtle.digest('SHA-256', enc.encode(str));
+    return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  return { deriveKey, encrypt, decrypt, sha256 };
 })();
 
 const UI = (() => {
@@ -341,10 +334,7 @@ const UI = (() => {
     document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
     document.getElementById(id).classList.add('active');
   }
-  function showLoader(text){
-    $('#loader-text').textContent = text || 'جاري التحقق';
-    $('#loading-overlay').classList.add('show');
-  }
+  function showLoader(text){ $('#loader-text').textContent = text || 'جاري التحقق'; $('#loading-overlay').classList.add('show'); }
   function hideLoader(){ $('#loading-overlay').classList.remove('show') }
   function timeStr(ts){
     const d = ts?.toDate ? ts.toDate() : new Date(ts || Date.now());
@@ -358,21 +348,21 @@ const Particles = (() => {
   const ctx = canvas.getContext('2d');
   let parts = [];
   let raf = null;
-  function resize(){ canvas.width = innerWidth * devicePixelRatio; canvas.height = innerHeight * devicePixelRatio; canvas.style.width = innerWidth+'px'; canvas.style.height = innerHeight+'px'; ctx.scale(devicePixelRatio, devicePixelRatio); }
+  function resize(){ canvas.width = innerWidth*devicePixelRatio; canvas.height = innerHeight*devicePixelRatio; canvas.style.width = innerWidth+'px'; canvas.style.height = innerHeight+'px'; ctx.setTransform(1,0,0,1,0,0); ctx.scale(devicePixelRatio,devicePixelRatio); }
   resize(); addEventListener('resize', resize);
   function burst(x, y, color='#00e5a0', count=22){
     for(let i=0;i<count;i++){
       const a = Math.random()*Math.PI*2;
       const s = 2 + Math.random()*5;
-      parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s - 1,life:1,size:2+Math.random()*3,color});
+      parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-1,life:1,size:2+Math.random()*3,color});
     }
     if(!raf) loop();
   }
   function loop(){
     ctx.clearRect(0,0,innerWidth,innerHeight);
-    parts = parts.filter(p=>p.life > 0);
+    parts = parts.filter(p=>p.life>0);
     parts.forEach(p=>{
-      p.x += p.vx; p.y += p.vy; p.vy += 0.18; p.vx *= 0.985; p.life -= 0.018;
+      p.x+=p.vx; p.y+=p.vy; p.vy+=0.18; p.vx*=0.985; p.life-=0.018;
       ctx.globalAlpha = Math.max(p.life,0);
       ctx.fillStyle = p.color;
       ctx.beginPath(); ctx.arc(p.x,p.y,p.size*p.life,0,Math.PI*2); ctx.fill();
@@ -389,21 +379,23 @@ const Particles = (() => {
   return { burst, dissolve };
 })();
 
-const BgCanvas = (() => {
+(() => {
   const canvas = document.getElementById('bg-canvas');
   const ctx = canvas.getContext('2d');
   let nodes = [];
-  function resize(){ canvas.width = innerWidth*devicePixelRatio; canvas.height = innerHeight*devicePixelRatio; canvas.style.width = innerWidth+'px'; canvas.style.height = innerHeight+'px'; ctx.scale(devicePixelRatio,devicePixelRatio); nodes = Array.from({length:40},()=>({x:Math.random()*innerWidth,y:Math.random()*innerHeight,vx:(Math.random()-.5)*.25,vy:(Math.random()-.5)*.25})); }
+  function resize(){
+    canvas.width = innerWidth*devicePixelRatio; canvas.height = innerHeight*devicePixelRatio;
+    canvas.style.width = innerWidth+'px'; canvas.style.height = innerHeight+'px';
+    ctx.setTransform(1,0,0,1,0,0); ctx.scale(devicePixelRatio,devicePixelRatio);
+    nodes = Array.from({length:40},()=>({x:Math.random()*innerWidth,y:Math.random()*innerHeight,vx:(Math.random()-.5)*.25,vy:(Math.random()-.5)*.25}));
+  }
   resize(); addEventListener('resize', resize);
   function loop(){
     ctx.clearRect(0,0,innerWidth,innerHeight);
     nodes.forEach(n=>{n.x+=n.vx;n.y+=n.vy;if(n.x<0||n.x>innerWidth)n.vx*=-1;if(n.y<0||n.y>innerHeight)n.vy*=-1});
-    for(let i=0;i<nodes.length;i++){
-      for(let j=i+1;j<nodes.length;j++){
-        const dx=nodes[i].x-nodes[j].x,dy=nodes[i].y-nodes[j].y;
-        const d=Math.hypot(dx,dy);
-        if(d<140){ctx.strokeStyle=`rgba(0,229,160,${(1-d/140)*.15})`;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(nodes[i].x,nodes[i].y);ctx.lineTo(nodes[j].x,nodes[j].y);ctx.stroke();}
-      }
+    for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
+      const dx=nodes[i].x-nodes[j].x,dy=nodes[i].y-nodes[j].y,d=Math.hypot(dx,dy);
+      if(d<140){ctx.strokeStyle=`rgba(0,229,160,${(1-d/140)*.15})`;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(nodes[i].x,nodes[i].y);ctx.lineTo(nodes[j].x,nodes[j].y);ctx.stroke();}
     }
     nodes.forEach(n=>{ctx.fillStyle='rgba(0,229,160,.5)';ctx.beginPath();ctx.arc(n.x,n.y,1.5,0,Math.PI*2);ctx.fill()});
     requestAnimationFrame(loop);
@@ -417,6 +409,7 @@ const State = {
   chatId: null,
   key: null,
   unsubMessages: null,
+  unsubChatMeta: null,
   renderedIds: new Set(),
   sending: false
 };
@@ -454,6 +447,18 @@ function showError(msg){
   setTimeout(()=>els.codeInput.classList.remove('error'), 500);
 }
 
+/* ============ SESSION STORAGE (localStorage) ============ */
+function saveSession(data){
+  try { localStorage.setItem('enigma_session', JSON.stringify(data)); } catch(e){}
+}
+function loadSession(){
+  try { const raw = localStorage.getItem('enigma_session'); return raw ? JSON.parse(raw) : null; } catch(e){ return null; }
+}
+function clearSession(){
+  try { localStorage.removeItem('enigma_session'); } catch(e){}
+}
+
+/* ============ LOGIN ============ */
 async function handleLogin(){
   const code = els.codeInput.value.trim().toUpperCase();
   if(code.length < 6){ showError('الكود غير صالح'); return; }
@@ -461,43 +466,43 @@ async function handleLogin(){
   els.loginBtn.disabled = true;
   try {
     UI.showLoader('جاري التحقق من الكود');
-    const user = await signInAnon();
+    const user = await ensureAnonymousAuth();
     State.user = user;
     const codeDoc = await findChatByCode(code);
-    if(!codeDoc){ throw new Error('الكود غير موجود'); }
+    if(!codeDoc) throw new Error('الكود غير موجود');
     const { id, data } = codeDoc;
-    if(data.used && data.uid !== user.uid){ throw new Error('هذا الكود مستخدم بالفعل'); }
-    const now = Date.now();
+    if(data.used && data.uid !== user.uid) throw new Error('هذا الكود مستخدم بالفعل');
     const expiresAt = data.expiresAt?.toMillis ? data.expiresAt.toMillis() : (data.expiresAt || 0);
-    if(expiresAt && now > expiresAt){ throw new Error('انتهت صلاحية الكود'); }
-    const serverSecret = data.serverSecret;
-    const saltB64 = data.codeSalt;
-    const secret = code + ':' + serverSecret;
-    State.key = await Crypto.deriveKey(secret, saltB64);
+    if(expiresAt && Date.now() > expiresAt) throw new Error('انتهت صلاحية الكود');
+    const secret = code + ':' + data.serverSecret;
+    const key = await Crypto.deriveKey(secret, data.codeSalt);
     if(!data.used){
       await updateDoc(doc(db, 'chats', id), { used: true, uid: user.uid, usedAt: serverTimestamp() });
     }
-    State.chatId = id;
-    State.chat = data;
-    if(data.displayName) els.chatName.textContent = data.displayName;
-    UI.hideLoader();
-    UI.showScreen('chat-screen');
-    subscribeToChatMeta();
-    subscribeToMessages();
-    setTimeout(()=>els.composer.focus(), 400);
+    const sessionData = {
+      chatId: id,
+      code: code,
+      serverSecret: data.serverSecret,
+      codeSalt: data.codeSalt,
+      uid: user.uid,
+      displayName: data.displayName || 'Admin',
+      createdAt: Date.now()
+    };
+    saveSession(sessionData);
+    await enterChat(sessionData);
     UI.toast('تم الاتصال بنجاح', 'success');
   } catch(err){
-    UI.hideLoader();
     showError(err.message || 'فشل الدخول');
-    UI.toast(err.message || 'فشل الدخول', 'error');
   } finally {
+    UI.hideLoader();
     els.loginBtn.classList.remove('loading');
     els.loginBtn.disabled = false;
   }
 }
 
-function signInAnon(){
+async function ensureAnonymousAuth(){
   return new Promise((resolve, reject)=>{
+    if(auth.currentUser){ resolve(auth.currentUser); return; }
     const unsub = onAuthStateChanged(auth, user=>{
       if(user){ unsub(); resolve(user); }
     }, reject);
@@ -506,7 +511,7 @@ function signInAnon(){
 }
 
 async function findChatByCode(code){
-  const codeHash = await sha256(code);
+  const codeHash = await Crypto.sha256(code);
   const q = query(collection(db, 'chats'), where('codeHash', '==', codeHash), limit(1));
   const snap = await getDocs(q);
   if(snap.empty) return null;
@@ -514,16 +519,53 @@ async function findChatByCode(code){
   return { id: d.id, data: d.data() };
 }
 
-async function sha256(str){
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
-  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+/* ============ RESTORE SESSION ============ */
+async function restoreSession(){
+  const session = loadSession();
+  if(!session) return false;
+  try {
+    UI.showLoader('جاري استعادة الجلسة');
+    const user = await ensureAnonymousAuth();
+    State.user = user;
+    const chatRef = doc(db, 'chats', session.chatId);
+    const chatSnap = await getDoc(chatRef);
+    if(!chatSnap.exists()){ clearSession(); UI.hideLoader(); return false; }
+    const chatData = chatSnap.data();
+    if(chatData.uid !== user.uid){ clearSession(); UI.hideLoader(); return false; }
+    if(!chatData.used){ clearSession(); UI.hideLoader(); return false; }
+    await enterChat(session);
+    return true;
+  } catch(e){
+    clearSession();
+    return false;
+  } finally {
+    UI.hideLoader();
+  }
 }
 
+async function enterChat(session){
+  State.chatId = session.chatId;
+  State.chat = { displayName: session.displayName };
+  const secret = session.code + ':' + session.serverSecret;
+  State.key = await Crypto.deriveKey(secret, session.codeSalt);
+  els.chatName.textContent = session.displayName || 'Admin';
+  UI.showScreen('chat-screen');
+  subscribeToChatMeta();
+  subscribeToMessages();
+  setTimeout(()=>els.composer.focus(), 400);
+}
+
+/* ============ SUBSCRIPTIONS ============ */
 function subscribeToChatMeta(){
-  onSnapshot(doc(db,'chats',State.chatId), snap=>{
+  if(State.unsubChatMeta) State.unsubChatMeta();
+  State.unsubChatMeta = onSnapshot(doc(db,'chats',State.chatId), snap=>{
     if(!snap.exists()) return;
     const d = snap.data();
-    if(d.displayName) els.chatName.textContent = d.displayName;
+    if(d.displayName){
+      els.chatName.textContent = d.displayName;
+      const s = loadSession();
+      if(s){ s.displayName = d.displayName; saveSession(s); }
+    }
     State.chat = { ...State.chat, ...d };
   });
 }
@@ -546,11 +588,7 @@ function subscribeToMessages(){
         if(icon && data.seen){ icon.classList.add('seen'); }
       } else if(change.type === 'removed'){
         const el = document.querySelector(`[data-msg-id="${change.doc.id}"]`);
-        if(el){
-          Particles.dissolve(el);
-          el.classList.add('dissolving');
-          setTimeout(()=>el.remove(), 650);
-        }
+        if(el){ Particles.dissolve(el); el.classList.add('dissolving'); setTimeout(()=>el.remove(), 650); }
         State.renderedIds.delete(change.doc.id);
       }
     });
@@ -566,11 +604,8 @@ async function renderMessage(id, data, animate){
   div.dataset.msgId = id;
   let text = '';
   try {
-    if(State.key){
-      text = await Crypto.decrypt(State.key, data.ciphertext, data.iv, data.tag);
-    } else {
-      text = '[لا يمكن فك التشفير]';
-    }
+    if(State.key) text = await Crypto.decrypt(State.key, data.ciphertext, data.iv, data.tag);
+    else text = '[لا يمكن فك التشفير]';
   } catch(e){ text = '[فشل فك التشفير]'; }
   const time = UI.timeStr(data.sentAt);
   let seenHTML = '';
@@ -578,9 +613,7 @@ async function renderMessage(id, data, animate){
     seenHTML = `<svg class="seen-icon ${data.seen?'seen':''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
   }
   div.innerHTML = `<div>${escapeHtml(text)}</div><div class="msg-time">${time} ${seenHTML}</div>`;
-  if(animate){
-    div.classList.add(data.sender === 'user' ? 'enter' : 'enter-admin');
-  }
+  if(animate) div.classList.add(data.sender === 'user' ? 'enter' : 'enter-admin');
   wrap.insertBefore(div, els.typingBubble);
   if(data.sender === 'admin' && !data.seen && State.user){
     markAsSeen(id).catch(()=>{});
@@ -588,7 +621,7 @@ async function renderMessage(id, data, animate){
 }
 
 function escapeHtml(s){
-  return s.replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
 async function markAsSeen(msgId){
@@ -598,16 +631,15 @@ async function markAsSeen(msgId){
 }
 
 function updateEmptyState(){
-  const wrap = document.getElementById('messages-wrap');
-  const msgs = wrap.querySelectorAll('.msg');
-  if(msgs.length > 0) els.emptyState.style.display = 'none';
-  else els.emptyState.style.display = 'flex';
+  const msgs = document.querySelectorAll('#messages-wrap .msg');
+  els.emptyState.style.display = msgs.length > 0 ? 'none' : 'flex';
 }
 
 function scrollToBottom(){
   els.messagesWrap.scrollTo({ top: els.messagesWrap.scrollHeight, behavior: 'smooth' });
 }
 
+/* ============ SEND ============ */
 async function handleSend(){
   const text = els.composer.value.trim();
   if(!text || State.sending || !State.key) return;
@@ -649,30 +681,35 @@ async function deleteAdminMessages(){
     snap.forEach(d=>{
       const el = document.querySelector(`[data-msg-id="${d.id}"]`);
       if(el){ Particles.dissolve(el); el.classList.add('dissolving'); setTimeout(()=>el.remove(), 650); }
+      State.renderedIds.delete(d.id);
       tasks.push(deleteDoc(doc(db,'chats',State.chatId,'messages',d.id)));
     });
     await Promise.all(tasks);
   } catch(e){}
 }
 
+/* ============ PRIVACY ============ */
 document.addEventListener('visibilitychange', ()=>{
-  if(document.hidden){
-    document.getElementById('app').classList.add('blurred');
-  } else {
-    setTimeout(()=>document.getElementById('app').classList.remove('blurred'), 100);
-  }
+  const app = document.getElementById('app');
+  if(document.hidden) app.classList.add('blurred');
+  else setTimeout(()=>app.classList.remove('blurred'), 100);
 });
 window.addEventListener('blur', ()=>{ document.getElementById('app').classList.add('blurred'); });
 window.addEventListener('focus', ()=>{ setTimeout(()=>document.getElementById('app').classList.remove('blurred'), 100); });
-
 document.addEventListener('contextmenu', e=>e.preventDefault());
 document.addEventListener('keydown', e=>{
-  if(e.key === 'F12'){ e.preventDefault(); }
-  if(e.ctrlKey && e.shiftKey && ['I','J','C'].includes(e.key.toUpperCase())){ e.preventDefault(); }
-  if(e.ctrlKey && e.key.toUpperCase() === 'U'){ e.preventDefault(); }
+  if(e.key === 'F12') e.preventDefault();
+  if(e.ctrlKey && e.shiftKey && ['I','J','C'].includes(e.key.toUpperCase())) e.preventDefault();
+  if(e.ctrlKey && e.key.toUpperCase() === 'U') e.preventDefault();
 });
 
-window.addEventListener('beforeunload', ()=>{ if(State.unsubMessages) State.unsubMessages(); });
+/* ============ INIT ============ */
+(async ()=>{
+  const restored = await restoreSession();
+  if(!restored){
+    UI.showScreen('login-screen');
+  }
+})();
 </script>
 
 </body>
