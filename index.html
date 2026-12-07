@@ -447,7 +447,7 @@ function showError(msg){
   setTimeout(()=>els.codeInput.classList.remove('error'), 500);
 }
 
-/* ============ SESSION STORAGE (localStorage) ============ */
+/* ============ SESSION STORAGE ============ */
 function saveSession(data){
   try { localStorage.setItem('enigma_session', JSON.stringify(data)); } catch(e){}
 }
@@ -456,6 +456,17 @@ function loadSession(){
 }
 function clearSession(){
   try { localStorage.removeItem('enigma_session'); } catch(e){}
+}
+
+/* ============ AUTH ============ */
+async function ensureAnonymousAuth(){
+  return new Promise((resolve, reject)=>{
+    if(auth.currentUser){ resolve(auth.currentUser); return; }
+    const unsub = onAuthStateChanged(auth, user=>{
+      if(user){ unsub(); resolve(user); }
+    }, reject);
+    signInAnonymously(auth).catch(reject);
+  });
 }
 
 /* ============ LOGIN ============ */
@@ -468,55 +479,82 @@ async function handleLogin(){
     UI.showLoader('جاري التحقق من الكود');
     const user = await ensureAnonymousAuth();
     State.user = user;
-    const codeDoc = await findChatByCode(code);
-    if(!codeDoc) throw new Error('الكود غير موجود');
-    const { id, data } = codeDoc;
+
+    const codeHash = await Crypto.sha256(code);
+    const q = query(collection(db, 'chats'), where('codeHash', '==', codeHash), limit(1));
+    const snap = await getDocs(q);
+    if(snap.empty) throw new Error('الكود غير موجود');
+    const chatDoc = snap.docs[0];
+    const chatId = chatDoc.id;
+    const data = chatDoc.data();
+
     if(data.used && data.uid !== user.uid) throw new Error('هذا الكود مستخدم بالفعل');
     const expiresAt = data.expiresAt?.toMillis ? data.expiresAt.toMillis() : (data.expiresAt || 0);
     if(expiresAt && Date.now() > expiresAt) throw new Error('انتهت صلاحية الكود');
+
+    // اشتق المفتاح
     const secret = code + ':' + data.serverSecret;
     const key = await Crypto.deriveKey(secret, data.codeSalt);
+
+    // استخدم transaction عشان نضمن used/uid
     if(!data.used){
-      await updateDoc(doc(db, 'chats', id), { used: true, uid: user.uid, usedAt: serverTimestamp() });
+      try {
+        await runTransaction(db, async (tx)=>{
+          const ref = doc(db, 'chats', chatId);
+          const s = await tx.get(ref);
+          if(!s.exists()) throw new Error('الشات غير موجود');
+          const d = s.data();
+          if(d.used && d.uid !== user.uid) throw new Error('هذا الكود مستخدم بالفعل');
+          if(d.used && d.uid === user.uid) return;
+          tx.update(ref, { used: true, uid: user.uid, usedAt: serverTimestamp() });
+        });
+      } catch(txErr){
+        console.warn('Transaction failed, trying updateDoc:', txErr);
+        try {
+          await updateDoc(doc(db, 'chats', chatId), { used: true, uid: user.uid, usedAt: serverTimestamp() });
+        } catch(upErr){
+          console.error('updateDoc failed:', upErr);
+          throw new Error('فشل تفعيل الكود: ' + (upErr.code || upErr.message));
+        }
+      }
     }
+
+    // تحقق نهائي
+    const verifySnap = await getDoc(doc(db, 'chats', chatId));
+    if(!verifySnap.exists()) throw new Error('الشات غير موجود');
+    const verifyData = verifySnap.data();
+    if(verifyData.uid !== user.uid) throw new Error('فشل ربط الشات بالحساب');
+
+    // احفظ الجلسة
     const sessionData = {
-      chatId: id,
+      chatId: chatId,
       code: code,
       serverSecret: data.serverSecret,
       codeSalt: data.codeSalt,
       uid: user.uid,
-      displayName: data.displayName || 'Admin',
+      displayName: verifyData.displayName || 'Admin',
       createdAt: Date.now()
     };
     saveSession(sessionData);
-    await enterChat(sessionData);
+
+    // ادخل الشات
+    State.chatId = chatId;
+    State.chat = verifyData;
+    State.key = key;
+    els.chatName.textContent = verifyData.displayName || 'Admin';
+    UI.showScreen('chat-screen');
+    subscribeToChatMeta();
+    subscribeToMessages();
+    setTimeout(()=>els.composer.focus(), 400);
     UI.toast('تم الاتصال بنجاح', 'success');
   } catch(err){
+    console.error('Login error:', err);
     showError(err.message || 'فشل الدخول');
   } finally {
     UI.hideLoader();
     els.loginBtn.classList.remove('loading');
     els.loginBtn.disabled = false;
   }
-}
-
-async function ensureAnonymousAuth(){
-  return new Promise((resolve, reject)=>{
-    if(auth.currentUser){ resolve(auth.currentUser); return; }
-    const unsub = onAuthStateChanged(auth, user=>{
-      if(user){ unsub(); resolve(user); }
-    }, reject);
-    signInAnonymously(auth).catch(reject);
-  });
-}
-
-async function findChatByCode(code){
-  const codeHash = await Crypto.sha256(code);
-  const q = query(collection(db, 'chats'), where('codeHash', '==', codeHash), limit(1));
-  const snap = await getDocs(q);
-  if(snap.empty) return null;
-  const d = snap.docs[0];
-  return { id: d.id, data: d.data() };
 }
 
 /* ============ RESTORE SESSION ============ */
@@ -533,26 +571,23 @@ async function restoreSession(){
     const chatData = chatSnap.data();
     if(chatData.uid !== user.uid){ clearSession(); UI.hideLoader(); return false; }
     if(!chatData.used){ clearSession(); UI.hideLoader(); return false; }
-    await enterChat(session);
+
+    const secret = session.code + ':' + session.serverSecret;
+    State.key = await Crypto.deriveKey(secret, session.codeSalt);
+    State.chatId = session.chatId;
+    State.chat = chatData;
+    els.chatName.textContent = chatData.displayName || session.displayName || 'Admin';
+    UI.showScreen('chat-screen');
+    subscribeToChatMeta();
+    subscribeToMessages();
     return true;
   } catch(e){
+    console.error('restore failed', e);
     clearSession();
     return false;
   } finally {
     UI.hideLoader();
   }
-}
-
-async function enterChat(session){
-  State.chatId = session.chatId;
-  State.chat = { displayName: session.displayName };
-  const secret = session.code + ':' + session.serverSecret;
-  State.key = await Crypto.deriveKey(secret, session.codeSalt);
-  els.chatName.textContent = session.displayName || 'Admin';
-  UI.showScreen('chat-screen');
-  subscribeToChatMeta();
-  subscribeToMessages();
-  setTimeout(()=>els.composer.focus(), 400);
 }
 
 /* ============ SUBSCRIPTIONS ============ */
@@ -594,6 +629,8 @@ function subscribeToMessages(){
     });
     updateEmptyState();
     scrollToBottom();
+  }, (err)=>{
+    console.error('messages snapshot error:', err);
   });
 }
 
@@ -627,7 +664,7 @@ function escapeHtml(s){
 async function markAsSeen(msgId){
   try {
     await updateDoc(doc(db,'chats',State.chatId,'messages',msgId), { seen: true, seenAt: serverTimestamp() });
-  } catch(e){}
+  } catch(e){ console.warn('markAsSeen failed:', e.code); }
 }
 
 function updateEmptyState(){
@@ -657,14 +694,17 @@ async function handleSend(){
       sentAt: serverTimestamp(),
       seen: false
     });
-    await updateDoc(doc(db,'chats',State.chatId), { lastMessageAt: serverTimestamp() });
+    try {
+      await updateDoc(doc(db,'chats',State.chatId), { lastMessageAt: serverTimestamp() });
+    } catch(e){ /* lastMessageAt update optional */ }
     const rect = els.sendBtn.getBoundingClientRect();
     Particles.burst(rect.left + rect.width/2, rect.top + rect.height/2, '#00e5a0', 26);
     if(State.chat?.deleteAdminOnReply){
       await deleteAdminMessages();
     }
   } catch(e){
-    UI.toast('فشل الإرسال', 'error');
+    console.error('send error:', e);
+    UI.toast('فشل الإرسال: ' + (e.code || e.message || ''), 'error');
     els.composer.value = text;
   } finally {
     State.sending = false;
@@ -685,7 +725,7 @@ async function deleteAdminMessages(){
       tasks.push(deleteDoc(doc(db,'chats',State.chatId,'messages',d.id)));
     });
     await Promise.all(tasks);
-  } catch(e){}
+  } catch(e){ console.warn('deleteAdminMessages error:', e); }
 }
 
 /* ============ PRIVACY ============ */
