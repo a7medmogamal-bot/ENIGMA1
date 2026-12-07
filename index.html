@@ -458,6 +458,18 @@ function clearSession(){
   try { localStorage.removeItem('enigma_session'); } catch(e){}
 }
 
+/* ============ DEVICE ID ============ */
+function getDeviceId(){
+  let id = localStorage.getItem('enigma_device_id');
+  if(!id){
+    const arr = new Uint8Array(16);
+    crypto.getRandomValues(arr);
+    id = Array.from(arr).map(b=>b.toString(16).padStart(2,'0')).join('');
+    localStorage.setItem('enigma_device_id', id);
+  }
+  return id;
+}
+
 /* ============ AUTH ============ */
 async function ensureAnonymousAuth(){
   return new Promise((resolve, reject)=>{
@@ -479,24 +491,31 @@ async function handleLogin(){
     UI.showLoader('جاري التحقق من الكود');
     const user = await ensureAnonymousAuth();
     State.user = user;
+    const deviceId = getDeviceId();
 
     const codeHash = await Crypto.sha256(code);
     const q = query(collection(db, 'chats'), where('codeHash', '==', codeHash), limit(1));
     const snap = await getDocs(q);
-    if(snap.empty) throw new Error('الكود غير موجود');
+    if(snap.empty) throw new Error('الكود غير صالح');
     const chatDoc = snap.docs[0];
     const chatId = chatDoc.id;
     const data = chatDoc.data();
 
-    if(data.used && data.uid !== user.uid) throw new Error('هذا الكود مستخدم بالفعل');
+    // تحقق من الاستخدام
+    if(data.used){
+      if(data.deviceId === deviceId && data.uid === user.uid){
+        // نفس الجهاز، كمّل
+      } else {
+        throw new Error('هذا الكود مستخدم بالفعل على جهاز آخر');
+      }
+    }
+
     const expiresAt = data.expiresAt?.toMillis ? data.expiresAt.toMillis() : (data.expiresAt || 0);
     if(expiresAt && Date.now() > expiresAt) throw new Error('انتهت صلاحية الكود');
 
-    // اشتق المفتاح
     const secret = code + ':' + data.serverSecret;
     const key = await Crypto.deriveKey(secret, data.codeSalt);
 
-    // استخدم transaction عشان نضمن used/uid
     if(!data.used){
       try {
         await runTransaction(db, async (tx)=>{
@@ -504,40 +523,51 @@ async function handleLogin(){
           const s = await tx.get(ref);
           if(!s.exists()) throw new Error('الشات غير موجود');
           const d = s.data();
-          if(d.used && d.uid !== user.uid) throw new Error('هذا الكود مستخدم بالفعل');
-          if(d.used && d.uid === user.uid) return;
-          tx.update(ref, { used: true, uid: user.uid, usedAt: serverTimestamp() });
+          if(d.used){
+            if(d.deviceId !== deviceId || d.uid !== user.uid){
+              throw new Error('هذا الكود مستخدم بالفعل');
+            }
+            return;
+          }
+          tx.update(ref, {
+            used: true,
+            uid: user.uid,
+            deviceId: deviceId,
+            usedAt: serverTimestamp()
+          });
         });
       } catch(txErr){
-        console.warn('Transaction failed, trying updateDoc:', txErr);
         try {
-          await updateDoc(doc(db, 'chats', chatId), { used: true, uid: user.uid, usedAt: serverTimestamp() });
+          await updateDoc(doc(db, 'chats', chatId), {
+            used: true,
+            uid: user.uid,
+            deviceId: deviceId,
+            usedAt: serverTimestamp()
+          });
         } catch(upErr){
-          console.error('updateDoc failed:', upErr);
           throw new Error('فشل تفعيل الكود: ' + (upErr.code || upErr.message));
         }
       }
     }
 
-    // تحقق نهائي
     const verifySnap = await getDoc(doc(db, 'chats', chatId));
     if(!verifySnap.exists()) throw new Error('الشات غير موجود');
     const verifyData = verifySnap.data();
     if(verifyData.uid !== user.uid) throw new Error('فشل ربط الشات بالحساب');
+    if(verifyData.deviceId !== deviceId) throw new Error('هذا الكود مربوط بجهاز آخر');
 
-    // احفظ الجلسة
     const sessionData = {
       chatId: chatId,
       code: code,
       serverSecret: data.serverSecret,
       codeSalt: data.codeSalt,
       uid: user.uid,
+      deviceId: deviceId,
       displayName: verifyData.displayName || 'Admin',
       createdAt: Date.now()
     };
     saveSession(sessionData);
 
-    // ادخل الشات
     State.chatId = chatId;
     State.chat = verifyData;
     State.key = key;
@@ -565,11 +595,20 @@ async function restoreSession(){
     UI.showLoader('جاري استعادة الجلسة');
     const user = await ensureAnonymousAuth();
     State.user = user;
+
+    const currentDeviceId = getDeviceId();
+    if(session.deviceId !== currentDeviceId){
+      clearSession();
+      UI.hideLoader();
+      return false;
+    }
+
     const chatRef = doc(db, 'chats', session.chatId);
     const chatSnap = await getDoc(chatRef);
     if(!chatSnap.exists()){ clearSession(); UI.hideLoader(); return false; }
     const chatData = chatSnap.data();
     if(chatData.uid !== user.uid){ clearSession(); UI.hideLoader(); return false; }
+    if(chatData.deviceId !== currentDeviceId){ clearSession(); UI.hideLoader(); return false; }
     if(!chatData.used){ clearSession(); UI.hideLoader(); return false; }
 
     const secret = session.code + ':' + session.serverSecret;
@@ -629,9 +668,7 @@ function subscribeToMessages(){
     });
     updateEmptyState();
     scrollToBottom();
-  }, (err)=>{
-    console.error('messages snapshot error:', err);
-  });
+  }, (err)=>{ console.error('messages snapshot error:', err); });
 }
 
 async function renderMessage(id, data, animate){
@@ -696,7 +733,7 @@ async function handleSend(){
     });
     try {
       await updateDoc(doc(db,'chats',State.chatId), { lastMessageAt: serverTimestamp() });
-    } catch(e){ /* lastMessageAt update optional */ }
+    } catch(e){ /* optional */ }
     const rect = els.sendBtn.getBoundingClientRect();
     Particles.burst(rect.left + rect.width/2, rect.top + rect.height/2, '#00e5a0', 26);
     if(State.chat?.deleteAdminOnReply){
