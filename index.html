@@ -1219,6 +1219,7 @@ async function renderMessage(id, data, animate){
   setTimeout(()=>div.classList.remove('decrypt-pulse'), 900);
   if(animate) div.classList.add(mine ? 'enter' : 'enter-admin');
   wrap.insertBefore(div, els.typingBubble);
+  updateEmptyState();
 
   div.querySelector('[data-act="reply"]').addEventListener('click', (e)=>{
     e.stopPropagation();
