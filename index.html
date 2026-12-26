@@ -1187,7 +1187,7 @@ async function renderMessage(id, data, animate){
   const time = UI.timeStr(data.sentAt);
   let senderHTML = '';
   if(State.tab === 'group' && !mine && data.senderName){
-    senderHTML = `<div class="msg-sender" style="color:${avatarColor(avId)}">${escapeHtml(data.senderName)}</div>`;
+    senderHTML = `<div class="msg-sender" style="color:${avatarColor((State.roster.find(r=>r.uid === data.senderUid)||{}).avatar)}">${escapeHtml(data.senderName)}</div>`;
   }
   let quoteHTML = '';
   if(data.replyToId){
