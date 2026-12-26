@@ -1245,6 +1245,16 @@ async function handleLogin(){
       avatar: joined.invite.avatar || '0'
     });
 
+    // The account row is the identity the admin lists and picks from.
+    try {
+      await setDoc(doc(db, 'accounts', user.uid), {
+        displayName: joined.invite.displayName || '',
+        avatar: String(joined.invite.avatar || '0'),
+        createdAt: serverTimestamp(),
+        lastSeenAt: serverTimestamp()
+      }, { merge: true });
+    } catch(e){ console.warn('account row:', e.code); }
+
     State.addingCode = false;
     els.groupsSheet.classList.remove('show');
     await setActiveGroup(joined.groupId, { stay: true });
