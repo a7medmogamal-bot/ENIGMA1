@@ -154,8 +154,100 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 #particles-canvas{position:fixed;inset:0;width:100%;height:100%;z-index:500;pointer-events:none}
 
 #app.blurred{filter:blur(20px) brightness(.4);transition:filter .3s var(--ease);pointer-events:none}
+
+/* --- v2 additions --- */
+.field-hint{font-size:11.5px;color:var(--text-faint);line-height:1.7;margin:-4px 2px 16px;text-align:right}
+.seg{display:flex;gap:6px;padding:10px 16px 2px;position:relative;z-index:9}
+.seg-btn{flex:1;height:38px;border-radius:12px;background:rgba(120,180,255,.06);border:1px solid var(--glass-border);color:var(--text-dim);font-size:13px;font-weight:600;font-family:inherit;transition:background .25s,border-color .25s,color .25s}
+.seg-btn.active{background:rgba(0,229,160,.12);border-color:rgba(0,229,160,.35);color:var(--accent)}
+.msg-sender{font-size:10.5px;font-weight:700;color:var(--accent-2);margin-bottom:3px;letter-spacing:.2px}
+.hdr-btn{width:38px;height:38px;border-radius:12px;background:rgba(120,180,255,.08);border:1px solid var(--glass-border);display:grid;place-items:center;flex-shrink:0}
+.hdr-btn svg{width:17px;height:17px;color:var(--text-dim)}
+.msg-actions{position:absolute;top:-10px;left:-6px;display:none;gap:6px;z-index:3}
+.msg:hover .msg-actions,.msg.touch .msg-actions{display:flex}
+.act-btn{width:24px;height:24px;border-radius:50%;background:rgba(20,28,45,.96);border:1px solid var(--glass-border-strong);color:var(--text-dim);display:grid;place-items:center;font-size:13px;line-height:1;font-family:inherit}
+.act-btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.quote{border-right:2px solid var(--accent);padding:4px 8px;margin-bottom:6px;background:rgba(0,0,0,.25);border-radius:8px}
+.quote-name{font-size:10.5px;font-weight:700;color:var(--accent)}
+.quote-text{font-size:12px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.mention-chip{display:inline-block;font-size:10.5px;font-weight:700;color:var(--accent-2);background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.3);border-radius:8px;padding:1px 6px;margin-bottom:5px}
+.msg.mention-me{border-color:rgba(56,189,248,.6);box-shadow:0 0 0 2px rgba(56,189,248,.16)}
+.tombstone{font-size:10.5px;font-weight:700;color:var(--danger);margin-bottom:4px}
+.msg.tomb{opacity:.95}
+.reply-bar{display:none;align-items:center;gap:10px;padding:8px 14px;background:rgba(56,189,248,.08);border-top:1px solid var(--glass-border)}
+.reply-bar.show{display:flex}
+.reply-bar-text{flex:1;font-size:12px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.reply-bar-cancel{width:26px;height:26px;border-radius:50%;background:rgba(255,85,119,.15);color:var(--danger);border:1px solid rgba(255,85,119,.3);font-size:15px;line-height:1;font-family:inherit}
+.sheet-overlay{position:fixed;inset:0;z-index:800;background:rgba(0,0,0,.7);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:flex-end;justify-content:center}
+.sheet-overlay.show{display:flex}
+.sheet{width:100%;max-width:520px;background:var(--glass-strong);border-top:1px solid var(--glass-border-strong);border-radius:24px 24px 0 0;padding:8px 0 calc(20px + env(safe-area-inset-bottom));max-height:80vh;overflow-y:auto}
+.sheet-handle{width:40px;height:4px;border-radius:2px;background:rgba(120,180,255,.3);margin:8px auto 16px}
+.sheet-title{font-size:16px;font-weight:600;padding:0 20px 12px;color:var(--text)}
+.sheet-item{display:flex;align-items:center;gap:12px;padding:14px 20px;font-size:14px;color:var(--text);border-top:1px solid rgba(120,180,255,.06)}
+.sheet-item:active{background:rgba(120,180,255,.06)}
+.sheet-item-label{flex:1;text-align:right}
+.sheet-item.current{color:var(--accent)}
+.status-pill{font-size:9.5px;padding:2px 8px;border-radius:8px;font-weight:600;background:rgba(0,229,160,.15);color:var(--accent);border:1px solid rgba(0,229,160,.25)}
+.av{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:800;color:#04120c;background:var(--av-color,#00e5a0);flex-shrink:0}
+.av-lg{width:38px;height:38px;font-size:12.5px;border-radius:13px}
+.av-opt{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;color:#04120c;background:var(--av-color);border:2px solid transparent;font-family:inherit}
+.av-opt.sel{border-color:#fff;box-shadow:0 0 0 2px rgba(0,229,160,.55)}
+.avatar-picker{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.msg[data-av]::before{content:attr(data-initials);position:absolute;bottom:0;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:9.5px;font-weight:800;color:#04120c;background:var(--av-color,#38bdf8)}
+.msg.user[data-av]{margin-left:32px}
+.msg.user[data-av]::before{left:-32px}
+.msg.admin[data-av]{margin-right:32px}
+.msg.admin[data-av]::before{right:-32px}
+
+
+/* --- v2 additions --- */
+.field-hint{font-size:11.5px;color:var(--text-faint);line-height:1.7;margin:-4px 2px 16px;text-align:right}
+.seg{display:flex;gap:6px;padding:10px 16px 2px;position:relative;z-index:9}
+.seg-btn{flex:1;height:38px;border-radius:12px;background:rgba(120,180,255,.06);border:1px solid var(--glass-border);color:var(--text-dim);font-size:13px;font-weight:600;font-family:inherit;transition:background .25s,border-color .25s,color .25s}
+.seg-btn.active{background:rgba(0,229,160,.12);border-color:rgba(0,229,160,.35);color:var(--accent)}
+.msg-sender{font-size:10.5px;font-weight:700;color:var(--accent-2);margin-bottom:3px;letter-spacing:.2px}
+.hdr-btn{width:38px;height:38px;border-radius:12px;background:rgba(120,180,255,.08);border:1px solid var(--glass-border);display:grid;place-items:center;flex-shrink:0}
+.hdr-btn svg{width:17px;height:17px;color:var(--text-dim)}
+.msg-actions{position:absolute;top:-10px;left:-6px;display:none;gap:6px;z-index:3}
+.msg:hover .msg-actions,.msg.touch .msg-actions{display:flex}
+.act-btn{width:24px;height:24px;border-radius:50%;background:rgba(20,28,45,.96);border:1px solid var(--glass-border-strong);color:var(--text-dim);display:grid;place-items:center;font-size:13px;line-height:1;font-family:inherit}
+.act-btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.quote{border-right:2px solid var(--accent);padding:4px 8px;margin-bottom:6px;background:rgba(0,0,0,.25);border-radius:8px}
+.quote-name{font-size:10.5px;font-weight:700;color:var(--accent)}
+.quote-text{font-size:12px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.mention-chip{display:inline-block;font-size:10.5px;font-weight:700;color:var(--accent-2);background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.3);border-radius:8px;padding:1px 6px;margin-bottom:5px}
+.msg.mention-me{border-color:rgba(56,189,248,.6);box-shadow:0 0 0 2px rgba(56,189,248,.16)}
+.tombstone{font-size:10.5px;font-weight:700;color:var(--danger);margin-bottom:4px}
+.msg.tomb{opacity:.95}
+.reply-bar{display:none;align-items:center;gap:10px;padding:8px 14px;background:rgba(56,189,248,.08);border-top:1px solid var(--glass-border)}
+.reply-bar.show{display:flex}
+.reply-bar-text{flex:1;font-size:12px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.reply-bar-cancel{width:26px;height:26px;border-radius:50%;background:rgba(255,85,119,.15);color:var(--danger);border:1px solid rgba(255,85,119,.3);font-size:15px;line-height:1;font-family:inherit}
+.sheet-overlay{position:fixed;inset:0;z-index:800;background:rgba(0,0,0,.7);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:flex-end;justify-content:center}
+.sheet-overlay.show{display:flex}
+.sheet{width:100%;max-width:520px;background:var(--glass-strong);border-top:1px solid var(--glass-border-strong);border-radius:24px 24px 0 0;padding:8px 0 calc(20px + env(safe-area-inset-bottom));max-height:80vh;overflow-y:auto}
+.sheet-handle{width:40px;height:4px;border-radius:2px;background:rgba(120,180,255,.3);margin:8px auto 16px}
+.sheet-title{font-size:16px;font-weight:600;padding:0 20px 12px;color:var(--text)}
+.sheet-item{display:flex;align-items:center;gap:12px;padding:14px 20px;font-size:14px;color:var(--text);border-top:1px solid rgba(120,180,255,.06)}
+.sheet-item:active{background:rgba(120,180,255,.06)}
+.sheet-item-label{flex:1;text-align:right}
+.sheet-item.current{color:var(--accent)}
+.status-pill{font-size:9.5px;padding:2px 8px;border-radius:8px;font-weight:600;background:rgba(0,229,160,.15);color:var(--accent);border:1px solid rgba(0,229,160,.25)}
+.av{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:800;color:#04120c;background:var(--av-color,#00e5a0);flex-shrink:0}
+.av-lg{width:38px;height:38px;font-size:12.5px;border-radius:13px}
+.av-opt{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;color:#04120c;background:var(--av-color);border:2px solid transparent;font-family:inherit}
+.av-opt.sel{border-color:#fff;box-shadow:0 0 0 2px rgba(0,229,160,.55)}
+.avatar-picker{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.msg[data-av]::before{content:attr(data-initials);position:absolute;bottom:0;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:9.5px;font-weight:800;color:#04120c;background:var(--av-color,#38bdf8)}
+.msg.user[data-av]{margin-left:32px}
+.msg.user[data-av]::before{left:-32px}
+.msg.admin[data-av]{margin-right:32px}
+.msg.admin[data-av]::before{right:-32px}
+
 </style>
 </head>
+
+
 <body>
 
 <canvas id="bg-canvas"></canvas>
@@ -184,10 +276,11 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
     </div>
 
     <div class="glass-card">
-      <div class="field-label">Access Code</div>
+      <div class="field-label" id="login-title">Access Code</div>
       <div class="code-input-wrap">
-        <input id="code-input" class="code-input" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" maxlength="16" placeholder="•••• ••••" />
+        <input id="code-input" class="code-input" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="•••• •••• ••••" />
       </div>
+      <p class="field-hint">الكود بيجي من المشرف — 12 حرف. كل كود بيفتح جروب واحد ومحادثة خاصة واحدة مع المشرف بس، ومحدش تاني بيشوفهم.</p>
       <button id="login-btn" class="btn-primary">
         <span class="btn-spinner"></span>
         <span class="btn-text">دخول آمن</span>
@@ -205,8 +298,8 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
         <span class="online-dot"></span>
       </div>
       <div class="chat-info">
-        <div class="chat-name" id="chat-name">Admin</div>
-        <div class="chat-status"><span class="dot"></span> متصل — مشفر</div>
+        <div class="chat-name" id="chat-name">المشرف</div>
+        <div class="chat-status"><span class="dot"></span> <span id="chat-sub">محادثة خاصة مشفرة</span></div>
       </div>
       <div class="chat-lock">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -214,7 +307,20 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
           <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
         </svg>
       </div>
+      <button class="hdr-btn" id="groups-btn" title="الجروبات">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+          <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+          <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+          <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+        </svg>
+      </button>
     </header>
+
+    <div class="seg" id="chat-seg">
+      <button class="seg-btn active" data-tab="private">المشرف</button>
+      <button class="seg-btn" data-tab="group"><span id="seg-group-label">الجروب</span></button>
+    </div>
 
     <div id="messages-wrap" class="messages-wrap">
       <div id="empty-state" class="empty-state">
@@ -224,6 +330,11 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
         <p>لا توجد رسائل بعد.<br>ابعت أول رسالة لبدء محادثة مشفرة.</p>
       </div>
       <div id="typing-bubble" class="typing-bubble"><span></span><span></span><span></span></div>
+    </div>
+
+    <div class="reply-bar" id="reply-bar">
+      <button class="reply-bar-cancel" id="reply-bar-cancel">&times;</button>
+      <div class="reply-bar-text" id="reply-bar-text"></div>
     </div>
 
     <div class="composer">
@@ -241,6 +352,25 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 <div id="toast-container"></div>
 <canvas id="particles-canvas"></canvas>
 
+<div class="sheet-overlay" id="groups-sheet">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title">الجروبات</div>
+    <div id="groups-list"></div>
+    <div class="sheet-item" id="add-code-btn"><span class="sheet-item-label">+ إضافة كود جروب تاني</span></div>
+    <div class="sheet-item" id="groups-close"><span class="sheet-item-label">إغلاق</span></div>
+  </div>
+</div>
+
+<div class="sheet-overlay" id="mention-sheet">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title">إشارة لمين؟</div>
+    <div id="mention-list"></div>
+    <div class="sheet-item" id="mention-close"><span class="sheet-item-label">إلغاء</span></div>
+  </div>
+</div>
+
 <div id="loading-overlay">
   <div class="loader-ring"></div>
   <div class="loader-text" id="loader-text">جاري التحقق</div>
@@ -250,10 +380,9 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js";
 import { getAuth, signInAnonymously, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, setDoc, updateDoc,
-  collection, addDoc, query, orderBy, where,
-  onSnapshot, serverTimestamp, deleteDoc, getDocs,
-  runTransaction, limit
+  getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
+  collection, query, orderBy, where, getDocs,
+  onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -272,37 +401,148 @@ const db = getFirestore(app);
 
 try { await setPersistence(auth, browserLocalPersistence); } catch(e){}
 
+/* ==CRYPTO-BEGIN== */
+/* Enigma end-to-end crypto.
+   - The admin holds an RSA-OAEP keypair. The private half is stored in Firestore only as
+     ciphertext under a PBKDF2 key derived from the admin's passphrase.
+   - Every chat has its own random AES-GCM message key. It is wrapped twice: to the admin's
+     public key, and to a key derived from the access code. The raw chat key never leaves the page.
+   - Messages are encrypted with the chat key before they are written. The server sees ciphertext. */
 const Crypto = (() => {
   const enc = new TextEncoder();
   const dec = new TextDecoder();
-  function b64(bytes){let bin='';const arr=new Uint8Array(bytes);for(let i=0;i<arr.length;i++)bin+=String.fromCharCode(arr[i]);return btoa(bin)}
-  function unb64(str){const bin=atob(str);const out=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out}
-  async function deriveKey(secret, saltB64){
-    const salt = unb64(saltB64);
-    const baseKey = await crypto.subtle.importKey('raw', enc.encode(secret), 'PBKDF2', false, ['deriveKey']);
-    return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:200000,hash:'SHA-256'}, baseKey, {name:'AES-GCM',length:256}, false, ['encrypt','decrypt']);
+  const PASS_ITERATIONS = 600000;
+  const CODE_ITERATIONS = 310000;
+  const CODE_LEN = 12;
+  const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const CHAT_ID_PREFIX = 'enigma-chat:v2:';
+
+  function b64(buf){
+    const a = new Uint8Array(buf);
+    let s = '';
+    for(let i=0;i<a.length;i++) s += String.fromCharCode(a[i]);
+    return btoa(s);
   }
-  async function encrypt(key, plaintext){
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = await crypto.subtle.encrypt({name:'AES-GCM',iv,tagLength:128}, key, enc.encode(plaintext));
-    const full = new Uint8Array(ct);
-    const tag = full.slice(full.length-16);
-    const body = full.slice(0, full.length-16);
-    return { ciphertext: b64(body), iv: b64(iv), tag: b64(tag) };
+  function unb64(str){
+    const bin = atob(str);
+    const out = new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) out[i] = bin.charCodeAt(i);
+    return out;
   }
-  async function decrypt(key, ciphertext, ivB64, tagB64){
-    const body = unb64(ciphertext), tag = unb64(tagB64), iv = unb64(ivB64);
-    const combined = new Uint8Array(body.length + tag.length);
-    combined.set(body,0); combined.set(tag, body.length);
-    const pt = await crypto.subtle.decrypt({name:'AES-GCM',iv,tagLength:128}, key, combined);
+  function randomBytes(n){ return crypto.getRandomValues(new Uint8Array(n)); }
+  function randomCode(len){
+    const n = len || CODE_LEN;
+    const bytes = randomBytes(n * 2);
+    let out = '';
+    for(let i=0;i<n;i++) out += CODE_ALPHABET[bytes[i*2] % CODE_ALPHABET.length];
+    return out;
+  }
+  async function sha256Hex(text){
+    const d = await crypto.subtle.digest('SHA-256', enc.encode(text));
+    return Array.from(new Uint8Array(d)).map(b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  function normalizeCode(value){
+    return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0, CODE_LEN);
+  }
+  async function chatIdFromCode(code){
+    return sha256Hex(CHAT_ID_PREFIX + normalizeCode(code));
+  }
+
+  async function deriveAesKey(secret, saltB64, iterations){
+    const base = await crypto.subtle.importKey('raw', enc.encode(secret), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name:'PBKDF2', salt: unb64(saltB64), iterations, hash:'SHA-256' },
+      base, { name:'AES-GCM', length:256 }, false, ['encrypt','decrypt','wrapKey','unwrapKey']
+    );
+  }
+
+  /* ---- admin identity ---- */
+  async function generateAdminKeypair(){
+    const kp = await crypto.subtle.generateKey(
+      { name:'RSA-OAEP', modulusLength:2048, publicExponent:new Uint8Array([1,0,1]), hash:'SHA-256' },
+      true, ['encrypt','decrypt','wrapKey','unwrapKey']
+    );
+    const spki = await crypto.subtle.exportKey('spki', kp.publicKey);
+    const pkcs8 = await crypto.subtle.exportKey('pkcs8', kp.privateKey);
+    return { publicKeySpki: b64(spki), privateKeyPkcs8: b64(pkcs8) };
+  }
+  async function importAdminPublicKey(spkiB64){
+    return crypto.subtle.importKey('spki', unb64(spkiB64), { name:'RSA-OAEP', hash:'SHA-256' }, false, ['wrapKey']);
+  }
+  async function protectPrivateKey(privateKeyPkcs8B64, passphrase){
+    const salt = b64(randomBytes(16));
+    const kek = await deriveAesKey(passphrase, salt, PASS_ITERATIONS);
+    const iv = randomBytes(12);
+    const ct = await crypto.subtle.encrypt({ name:'AES-GCM', iv, tagLength:128 }, kek, unb64(privateKeyPkcs8B64));
+    return {
+      privateKeyCiphertext: b64(ct),
+      privateKeyIv: b64(iv),
+      kdf: { name:'PBKDF2', hash:'SHA-256', iterations: PASS_ITERATIONS, salt }
+    };
+  }
+  async function unlockPrivateKey(record, passphrase){
+    const kek = await deriveAesKey(passphrase, record.kdf.salt, record.kdf.iterations);
+    const pkcs8 = await crypto.subtle.decrypt(
+      { name:'AES-GCM', iv: unb64(record.privateKeyIv), tagLength:128 },
+      kek, unb64(record.privateKeyCiphertext)
+    );
+    return crypto.subtle.importKey('pkcs8', pkcs8, { name:'RSA-OAEP', hash:'SHA-256' }, false, ['unwrapKey','decrypt']);
+  }
+
+  /* ---- per-chat key ---- */
+  async function generateChatKey(){
+    return crypto.subtle.generateKey({ name:'AES-GCM', length:256 }, true, ['encrypt','decrypt']);
+  }
+  async function wrapForAdmin(chatKey, adminPublicKey){
+    const wrapped = await crypto.subtle.wrapKey('raw', chatKey, adminPublicKey, { name:'RSA-OAEP' });
+    return b64(wrapped);
+  }
+  async function unwrapFromAdmin(wrappedB64, adminPrivateKey){
+    return crypto.subtle.unwrapKey(
+      'raw', unb64(wrappedB64), adminPrivateKey, { name:'RSA-OAEP' },
+      { name:'AES-GCM', length:256 }, true, ['encrypt','decrypt']
+    );
+  }
+  async function wrapForCode(chatKey, codeKey){
+    const iv = randomBytes(12);
+    const wrapped = await crypto.subtle.wrapKey('raw', chatKey, codeKey, { name:'AES-GCM', iv, tagLength:128 });
+    return { keyWrapUser: b64(wrapped), keyWrapUserIv: b64(iv) };
+  }
+  async function unwrapFromCode(wrappedB64, ivB64, codeKey){
+    return crypto.subtle.unwrapKey(
+      'raw', unb64(wrappedB64), codeKey,
+      { name:'AES-GCM', iv: unb64(ivB64), tagLength:128 },
+      { name:'AES-GCM', length:256 }, true, ['encrypt','decrypt']
+    );
+  }
+
+  /* ---- messages ---- */
+  async function encryptText(chatKey, text){
+    const iv = randomBytes(12);
+    const ct = await crypto.subtle.encrypt({ name:'AES-GCM', iv, tagLength:128 }, chatKey, enc.encode(text));
+    return { ct: b64(ct), iv: b64(iv) };
+  }
+  async function decryptText(chatKey, ctB64, ivB64){
+    const pt = await crypto.subtle.decrypt(
+      { name:'AES-GCM', iv: unb64(ivB64), tagLength:128 },
+      chatKey, unb64(ctB64)
+    );
     return dec.decode(pt);
   }
-  async function sha256(str){
-    const buf = await crypto.subtle.digest('SHA-256', enc.encode(str));
-    return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
-  }
-  return { deriveKey, encrypt, decrypt, sha256 };
+
+  return {
+    PASS_ITERATIONS, CODE_ITERATIONS, CODE_LEN, CODE_ALPHABET,
+    b64, unb64, randomBytes, randomCode, sha256Hex, normalizeCode, chatIdFromCode, deriveAesKey,
+    generateAdminKeypair, importAdminPublicKey, protectPrivateKey, unlockPrivateKey,
+    generateChatKey, wrapForAdmin, unwrapFromAdmin, wrapForCode, unwrapFromCode,
+    encryptText, decryptText
+  };
 })();
+/* ==CRYPTO-END== */
+
+
+// One place for the word shown on the delete action.
+const WORD_DELETE = 'حذف';
 
 const UI = (() => {
   const $ = s => document.querySelector(s);
@@ -405,11 +645,19 @@ const Particles = (() => {
 
 const State = {
   user: null,
-  chat: null,
-  chatId: null,
-  key: null,
+  deviceId: null,
+  memberships: [],
+  groupId: null,
+  group: null,
+  tab: 'private',
+  keys: new Map(),
+  roster: [],
+  textCache: new Map(),
+  replyTo: null,
+  pendingMentions: [],
+  addingCode: false,
   unsubMessages: null,
-  unsubChatMeta: null,
+  unsubGroupMeta: null,
   renderedIds: new Set(),
   sending: false
 };
@@ -418,39 +666,58 @@ const els = {
   codeInput: document.getElementById('code-input'),
   loginBtn: document.getElementById('login-btn'),
   loginError: document.getElementById('login-error'),
+  loginTitle: document.getElementById('login-title'),
   chatName: document.getElementById('chat-name'),
+  chatSub: document.getElementById('chat-sub'),
+  seg: document.getElementById('chat-seg'),
+  segGroupLabel: document.getElementById('seg-group-label'),
+  groupsBtn: document.getElementById('groups-btn'),
   messagesWrap: document.getElementById('messages-wrap'),
   emptyState: document.getElementById('empty-state'),
   composer: document.getElementById('composer-input'),
   sendBtn: document.getElementById('send-btn'),
-  typingBubble: document.getElementById('typing-bubble')
+  typingBubble: document.getElementById('typing-bubble'),
+  replyBar: document.getElementById('reply-bar'),
+  replyBarText: document.getElementById('reply-bar-text'),
+  replyBarCancel: document.getElementById('reply-bar-cancel'),
+  groupsSheet: document.getElementById('groups-sheet'),
+  groupsList: document.getElementById('groups-list'),
+  groupsClose: document.getElementById('groups-close'),
+  addCodeBtn: document.getElementById('add-code-btn'),
+  mentionSheet: document.getElementById('mention-sheet'),
+  mentionList: document.getElementById('mention-list'),
+  mentionClose: document.getElementById('mention-close')
 };
 
-els.loginBtn.addEventListener('click', (e)=>{ UI.ripple(e); handleLogin(); });
-els.codeInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); handleLogin(); } });
-els.codeInput.addEventListener('input', ()=>{ els.codeInput.value = els.codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g,''); els.loginError.classList.remove('show'); els.codeInput.classList.remove('error'); });
 
-els.composer.addEventListener('input', ()=>{
-  els.sendBtn.disabled = !els.composer.value.trim() || State.sending;
-  els.composer.style.height = 'auto';
-  els.composer.style.height = Math.min(els.composer.scrollHeight, 120) + 'px';
-});
-els.composer.addEventListener('keydown', e=>{
-  if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); handleSend(); }
-});
-els.sendBtn.addEventListener('click', (e)=>{ UI.ripple(e); handleSend(); });
-
-function showError(msg){
-  els.loginError.textContent = msg;
-  els.loginError.classList.add('show');
-  els.codeInput.classList.add('error');
-  setTimeout(()=>els.codeInput.classList.remove('error'), 500);
+/* ============ AVATARS (presets, no uploads) ============ */
+const AVATARS = ['#00e5a0','#38bdf8','#7c5cff','#f59e0b','#ef4444','#ec4899','#14b8a6','#84cc16','#eab308','#8b5cf6'];
+function avatarColor(id){
+  const i = parseInt(id, 10);
+  return AVATARS[(isNaN(i) ? 0 : i) % AVATARS.length];
+}
+function initialsOf(name){
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if(!parts.length) return '?';
+  const a = parts[0][0] || '';
+  const b = parts[1] ? parts[1][0] : '';
+  return (a + b).toUpperCase();
 }
 
 /* ============ SESSION ============ */
-function saveSession(data){ try{ localStorage.setItem('enigma_session', JSON.stringify(data)); }catch(e){} }
-function loadSession(){ try{ const r = localStorage.getItem('enigma_session'); return r?JSON.parse(r):null; }catch(e){ return null; } }
-function clearSession(){ try{ localStorage.removeItem('enigma_session'); }catch(e){} }
+function saveSession(){
+  try {
+    localStorage.setItem('enigma_session_v2', JSON.stringify({
+      uid: State.user.uid,
+      deviceId: State.deviceId,
+      memberships: State.memberships
+    }));
+  } catch(e){}
+}
+function loadSession(){
+  try { const r = localStorage.getItem('enigma_session_v2'); return r ? JSON.parse(r) : null; } catch(e){ return null; }
+}
+function clearSession(){ try{ localStorage.removeItem('enigma_session_v2'); }catch(e){} }
 
 function getDeviceId(){
   let id = localStorage.getItem('enigma_device_id');
@@ -472,87 +739,116 @@ async function ensureAnonymousAuth(){
   });
 }
 
-/* ============ LOGIN ============ */
+/* ============ JOIN ============ */
+async function joinWithCode(code, user, deviceId){
+  const inviteId = await Crypto.sha256Hex('enigma-invite:v2:' + code);
+  let inviteSnap;
+  try { inviteSnap = await getDoc(doc(db, 'invites', inviteId)); }
+  catch(e){ throw new Error('الكود غير صالح'); }
+  if(!inviteSnap.exists()) throw new Error('الكود غير صالح');
+  const invite = inviteSnap.data();
+  const groupId = invite.groupId;
+  if(!groupId) throw new Error('الكود غير صالح');
+
+  const expiresAt = invite.expiresAt?.toMillis ? invite.expiresAt.toMillis() : 0;
+  if(expiresAt && Date.now() > expiresAt) throw new Error('انتهت صلاحية الكود');
+
+  const claimRef = doc(db, 'invites', inviteId, 'claim', 'current');
+  let mine = false;
+  try {
+    await setDoc(claimRef, { uid: user.uid, deviceId, claimedAt: serverTimestamp() });
+    mine = true;
+  } catch(e){
+    if(e.code !== 'permission-denied') throw e;
+    try {
+      const claimSnap = await getDoc(claimRef);
+      if(claimSnap.exists() && claimSnap.data().uid === user.uid) mine = true;
+    } catch(_){}
+    if(!mine) throw new Error('الكود مستخدم بالفعل على جهاز آخر');
+  }
+
+  const memberRef = doc(db, 'groups', groupId, 'members', user.uid);
+  let joined = false;
+  try {
+    await setDoc(memberRef, {
+      codeId: inviteId,
+      displayName: invite.displayName || '',
+      avatar: invite.avatar || '0',
+      deviceId,
+      joinedAt: serverTimestamp()
+    });
+    joined = true;
+  } catch(e){
+    if(e.code !== 'permission-denied') throw e;
+    try {
+      const memberSnap = await getDoc(memberRef);
+      if(memberSnap.exists() && memberSnap.data().codeId === inviteId) joined = true;
+    } catch(_){}
+    if(!joined) throw new Error('تعذر الانضمام للجروب');
+  }
+
+  if(!invite.keyWrapGroupUser || !invite.codeSalt || !invite.keyWrapPrivateUser){
+    throw new Error('هذا الكود من نسخة قديمة، اطلب كود جديد');
+  }
+  let groupKey, privateKey;
+  try {
+    const codeKey = await Crypto.deriveAesKey(code, invite.codeSalt, invite.codeIterations || Crypto.CODE_ITERATIONS);
+    groupKey = await Crypto.unwrapFromCode(invite.keyWrapGroupUser, invite.keyWrapGroupUserIv, codeKey);
+    privateKey = await Crypto.unwrapFromCode(invite.keyWrapPrivateUser, invite.keyWrapPrivateUserIv, codeKey);
+  } catch(e){
+    throw new Error('تعذر فتح المحادثة بهذا الكود');
+  }
+
+  let group = { name: 'الجروب' };
+  try {
+    const groupSnap = await getDoc(doc(db, 'groups', groupId));
+    if(groupSnap.exists()) group = groupSnap.data();
+  } catch(_){}
+
+  return { inviteId, groupId, invite, group, groupKey, privateKey };
+}
+
+function upsertMembership(entry){
+  const i = State.memberships.findIndex(m=>m.groupId === entry.groupId);
+  if(i >= 0) State.memberships[i] = entry; else State.memberships.push(entry);
+  saveSession();
+}
+
+/* ============ LOGIN / ADD CODE ============ */
+function showLogin(adding){
+  State.addingCode = !!adding;
+  els.loginTitle.textContent = adding ? 'كود جروب تاني' : 'Access Code';
+  els.codeInput.value = '';
+  els.loginError.classList.remove('show');
+  UI.showScreen('login-screen');
+  setTimeout(()=>els.codeInput.focus(), 300);
+}
+
 async function handleLogin(){
-  const code = els.codeInput.value.trim().toUpperCase();
-  if(code.length < 6){ showError('الكود غير صالح'); return; }
+  const code = Crypto.normalizeCode(els.codeInput.value);
+  if(code.length !== Crypto.CODE_LEN){ showError('الكود 12 حرف. خده من المشرف كامل.'); return; }
   els.loginBtn.classList.add('loading');
   els.loginBtn.disabled = true;
   try {
     UI.showLoader('جاري التحقق من الكود');
     const user = await ensureAnonymousAuth();
     State.user = user;
-    const deviceId = getDeviceId();
+    State.deviceId = getDeviceId();
+    const joined = await joinWithCode(code, user, State.deviceId);
 
-    const codeHash = await Crypto.sha256(code);
-    const q = query(collection(db, 'chats'), where('codeHash', '==', codeHash), limit(1));
-    const snap = await getDocs(q);
-    if(snap.empty) throw new Error('الكود غير صالح');
-    const chatDoc = snap.docs[0];
-    const chatId = chatDoc.id;
-    const data = chatDoc.data();
+    State.keys.set(joined.groupId, { groupKey: joined.groupKey, privateKey: joined.privateKey });
+    upsertMembership({
+      groupId: joined.groupId,
+      inviteId: joined.inviteId,
+      code,
+      groupName: joined.group.name || 'الجروب',
+      displayName: joined.invite.displayName || '',
+      avatar: joined.invite.avatar || '0'
+    });
 
-    if(data.used){
-      if(data.deviceId === deviceId && data.uid === user.uid){
-        // نفس الجهاز
-      } else {
-        throw new Error('هذا الكود مستخدم بالفعل على جهاز آخر');
-      }
-    }
-
-    const expiresAt = data.expiresAt?.toMillis ? data.expiresAt.toMillis() : (data.expiresAt || 0);
-    if(expiresAt && Date.now() > expiresAt) throw new Error('انتهت صلاحية الكود');
-
-    const secret = code + ':' + data.serverSecret;
-    const key = await Crypto.deriveKey(secret, data.codeSalt);
-
-    if(!data.used){
-      try {
-        await runTransaction(db, async (tx)=>{
-          const ref = doc(db, 'chats', chatId);
-          const s = await tx.get(ref);
-          if(!s.exists()) throw new Error('الشات غير موجود');
-          const d = s.data();
-          if(d.used){
-            if(d.deviceId !== deviceId || d.uid !== user.uid) throw new Error('هذا الكود مستخدم بالفعل');
-            return;
-          }
-          tx.update(ref, { used: true, uid: user.uid, deviceId: deviceId, usedAt: serverTimestamp() });
-        });
-      } catch(txErr){
-        try {
-          await updateDoc(doc(db, 'chats', chatId), { used: true, uid: user.uid, deviceId: deviceId, usedAt: serverTimestamp() });
-        } catch(upErr){
-          throw new Error('فشل تفعيل الكود: ' + (upErr.code || upErr.message));
-        }
-      }
-    }
-
-    const verifySnap = await getDoc(doc(db, 'chats', chatId));
-    if(!verifySnap.exists()) throw new Error('الشات غير موجود');
-    const verifyData = verifySnap.data();
-    if(verifyData.uid !== user.uid) throw new Error('فشل ربط الشات بالحساب');
-    if(verifyData.deviceId !== deviceId) throw new Error('هذا الكود مربوط بجهاز آخر');
-
-    const sessionData = {
-      chatId, code,
-      serverSecret: data.serverSecret,
-      codeSalt: data.codeSalt,
-      uid: user.uid,
-      deviceId,
-      displayName: verifyData.displayName || 'Admin',
-      createdAt: Date.now()
-    };
-    saveSession(sessionData);
-
-    State.chatId = chatId;
-    State.chat = verifyData;
-    State.key = key;
-    els.chatName.textContent = verifyData.displayName || 'Admin';
-    UI.showScreen('chat-screen');
-    subscribeToChatMeta();
-    subscribeToMessages();
-    setTimeout(()=>els.composer.focus(), 400);
+    State.addingCode = false;
+    els.groupsSheet.classList.remove('show');
+    await setActiveGroup(joined.groupId);
     UI.toast('تم الاتصال بنجاح', 'success');
   } catch(err){
     console.error('Login error:', err);
@@ -564,34 +860,101 @@ async function handleLogin(){
   }
 }
 
+function showError(msg){
+  els.loginError.textContent = msg;
+  els.loginError.classList.add('show');
+  els.codeInput.classList.add('error');
+  setTimeout(()=>els.codeInput.classList.remove('error'), 500);
+}
+
+/* ============ GROUP SWITCHING ============ */
+async function keysFor(membership){
+  const cached = State.keys.get(membership.groupId);
+  if(cached) return cached;
+  const inviteSnap = await getDoc(doc(db, 'invites', membership.inviteId));
+  if(!inviteSnap.exists()) throw new Error('الكود مش موجود');
+  const invite = inviteSnap.data();
+  const codeKey = await Crypto.deriveAesKey(membership.code, invite.codeSalt, invite.codeIterations || Crypto.CODE_ITERATIONS);
+  const groupKey = await Crypto.unwrapFromCode(invite.keyWrapGroupUser, invite.keyWrapGroupUserIv, codeKey);
+  const privateKey = await Crypto.unwrapFromCode(invite.keyWrapPrivateUser, invite.keyWrapPrivateUserIv, codeKey);
+  const entry = { groupKey, privateKey };
+  State.keys.set(membership.groupId, entry);
+  return entry;
+}
+
+async function setActiveGroup(groupId){
+  const membership = State.memberships.find(m=>m.groupId === groupId);
+  if(!membership) return;
+  State.groupId = groupId;
+  State.tab = 'private';
+  State.replyTo = null;
+  State.pendingMentions = [];
+  hideReplyBar();
+  try {
+    await keysFor(membership);
+  } catch(e){
+    console.error('key load failed', e);
+    UI.toast('تعذر فتح مفاتيح الجروب', 'error');
+  }
+  let group = { name: membership.groupName || 'الجروب' };
+  try {
+    const snap = await getDoc(doc(db, 'groups', groupId));
+    if(snap.exists()) group = snap.data();
+  } catch(_){}
+  State.group = group;
+  els.seg.querySelectorAll('.seg-btn').forEach(b=>b.classList.toggle('active', b.dataset.tab === 'private'));
+  paintHeader();
+  clearMessages();
+  UI.showScreen('chat-screen');
+  subscribeToGroupMeta();
+  subscribeToMessages();
+  loadRoster();
+  setTimeout(()=>els.composer.focus(), 400);
+}
+
+function paintHeader(){
+  if(State.tab === 'group'){
+    els.chatName.textContent = State.group?.name || 'الجروب';
+    els.chatSub.textContent = 'جروب مشفر';
+    if(els.segGroupLabel) els.segGroupLabel.textContent = State.group?.name || 'الجروب';
+  } else {
+    els.chatName.textContent = 'المشرف';
+    els.chatSub.textContent = 'محادثة خاصة مشفرة';
+  }
+}
+
+async function loadRoster(){
+  try {
+    const snap = await getDocs(collection(db,'groups',State.groupId,'members'));
+    State.roster = snap.docs.map(d=>({ uid: d.id, ...d.data() }));
+  } catch(e){ State.roster = []; }
+}
+
 /* ============ RESTORE ============ */
 async function restoreSession(){
   const session = loadSession();
-  if(!session) return false;
+  if(!session || !session.memberships || session.memberships.length === 0) return false;
   try {
     UI.showLoader('جاري استعادة الجلسة');
     const user = await ensureAnonymousAuth();
     State.user = user;
+    State.deviceId = getDeviceId();
+    if(session.uid !== user.uid || session.deviceId !== State.deviceId){ clearSession(); return false; }
 
-    const currentDeviceId = getDeviceId();
-    if(session.deviceId !== currentDeviceId){ clearSession(); return false; }
+    State.memberships = session.memberships.filter(m=>m.groupId && m.inviteId && m.code);
+    if(State.memberships.length === 0){ clearSession(); return false; }
 
-    const chatRef = doc(db, 'chats', session.chatId);
-    const chatSnap = await getDoc(chatRef);
-    if(!chatSnap.exists()){ clearSession(); return false; }
-    const chatData = chatSnap.data();
-    if(chatData.uid !== user.uid){ clearSession(); return false; }
-    if(chatData.deviceId !== currentDeviceId){ clearSession(); return false; }
-    if(!chatData.used){ clearSession(); return false; }
-
-    const secret = session.code + ':' + session.serverSecret;
-    State.key = await Crypto.deriveKey(secret, session.codeSalt);
-    State.chatId = session.chatId;
-    State.chat = chatData;
-    els.chatName.textContent = chatData.displayName || session.displayName || 'Admin';
-    UI.showScreen('chat-screen');
-    subscribeToChatMeta();
-    subscribeToMessages();
+    const alive = [];
+    for(const m of State.memberships){
+      try {
+        const memberSnap = await getDoc(doc(db,'groups',m.groupId,'members',user.uid));
+        if(memberSnap.exists() && memberSnap.data().codeId === m.inviteId) alive.push(m);
+      } catch(_){}
+    }
+    if(alive.length === 0){ clearSession(); return false; }
+    State.memberships = alive;
+    saveSession();
+    await setActiveGroup(alive[0].groupId);
     return true;
   } catch(e){
     console.error('restore failed', e);
@@ -603,40 +966,49 @@ async function restoreSession(){
 }
 
 /* ============ SUBSCRIPTIONS ============ */
-function subscribeToChatMeta(){
-  if(State.unsubChatMeta) State.unsubChatMeta();
-  State.unsubChatMeta = onSnapshot(doc(db,'chats',State.chatId), snap=>{
+function messagesCollection(){
+  if(State.tab === 'group') return collection(db, 'groups', State.groupId, 'messages');
+  return collection(db, 'groups', State.groupId, 'members', State.user.uid, 'messages');
+}
+
+function subscribeToGroupMeta(){
+  if(State.unsubGroupMeta) State.unsubGroupMeta();
+  State.unsubGroupMeta = onSnapshot(doc(db, 'groups', State.groupId), snap=>{
     if(!snap.exists()) return;
-    const d = snap.data();
-    if(d.displayName){
-      els.chatName.textContent = d.displayName;
-      const s = loadSession();
-      if(s){ s.displayName = d.displayName; saveSession(s); }
-    }
-    State.chat = { ...State.chat, ...d };
-  });
+    State.group = snap.data();
+    if(State.tab === 'group') paintHeader();
+  }, err=>{ console.warn('group meta error', err.code); });
+}
+
+function clearMessages(){
+  if(State.unsubMessages){ State.unsubMessages(); State.unsubMessages = null; }
+  els.messagesWrap.querySelectorAll('.msg').forEach(el=>el.remove());
+  State.renderedIds.clear();
+  State.textCache.clear();
+  updateEmptyState();
 }
 
 function subscribeToMessages(){
   if(State.unsubMessages) State.unsubMessages();
-  const q = query(collection(db,'chats',State.chatId,'messages'), orderBy('sentAt','asc'));
+  const q = query(messagesCollection(), orderBy('sentAt','asc'));
   State.unsubMessages = onSnapshot(q, snap=>{
     snap.docChanges().forEach(change=>{
+      const data = change.doc.data();
       if(change.type === 'added'){
         const id = change.doc.id;
         if(State.renderedIds.has(id)) return;
         State.renderedIds.add(id);
-        renderMessage(change.doc.id, change.doc.data(), true);
+        renderMessage(change.doc.id, data, true);
       } else if(change.type === 'modified'){
         const el = document.querySelector(`[data-msg-id="${change.doc.id}"]`);
         if(!el) return;
-        const data = change.doc.data();
         const icon = el.querySelector('.seen-icon');
         if(icon && data.seen){ icon.classList.add('seen'); }
       } else if(change.type === 'removed'){
         const el = document.querySelector(`[data-msg-id="${change.doc.id}"]`);
         if(el){ Particles.dissolve(el); el.classList.add('dissolving'); setTimeout(()=>el.remove(), 650); }
         State.renderedIds.delete(change.doc.id);
+        State.textCache.delete(change.doc.id);
       }
     });
     updateEmptyState();
@@ -644,25 +1016,84 @@ function subscribeToMessages(){
   }, (err)=>{ console.error('messages snapshot error:', err); });
 }
 
+function messageKey(){
+  const entry = State.keys.get(State.groupId);
+  if(!entry) return null;
+  return State.tab === 'group' ? entry.groupKey : entry.privateKey;
+}
+
 async function renderMessage(id, data, animate){
   const wrap = document.getElementById('messages-wrap');
   const div = document.createElement('div');
-  div.className = 'msg ' + (data.sender === 'user' ? 'user' : 'admin');
+  const mine = data.senderUid === State.user.uid;
+  div.className = 'msg ' + (mine ? 'user' : 'admin');
   div.dataset.msgId = id;
   let text = '';
-  try {
-    if(State.key) text = await Crypto.decrypt(State.key, data.ciphertext, data.iv, data.tag);
-    else text = '[لا يمكن فك التشفير]';
-  } catch(e){ text = '[فشل فك التشفير]'; }
+  if(!data.ct){
+    text = '[رسالة من النسخة القديمة — مش مقروءة]';
+  } else {
+    try {
+      const key = messageKey();
+      text = key ? await Crypto.decryptText(key, data.ct, data.iv) : '[لا يمكن فك التشفير]';
+    } catch(e){ text = '[فشل فك التشفير]'; }
+  }
+  State.textCache.set(id, { text, name: data.senderName || (mine ? 'أنا' : 'المشرف') });
+
+  if(!mine){
+    const rosterEntry = State.roster.find(r=>r.uid === data.senderUid);
+    const avId = rosterEntry ? rosterEntry.avatar : '2';
+    const avName = rosterEntry ? rosterEntry.displayName : (data.senderName || 'المشرف');
+    div.setAttribute('data-av','1');
+    div.dataset.initials = initialsOf(avName);
+    div.style.setProperty('--av-color', avatarColor(avId));
+  }
+
   const time = UI.timeStr(data.sentAt);
+  let senderHTML = '';
+  if(State.tab === 'group' && !mine && data.senderName){
+    senderHTML = `<div class="msg-sender">${escapeHtml(data.senderName)}</div>`;
+  }
+  let quoteHTML = '';
+  if(data.replyToId){
+    const q = State.textCache.get(data.replyToId);
+    quoteHTML = `<div class="quote"><div class="quote-name">${escapeHtml(q?.name || 'رسالة')}</div><div class="quote-text">${escapeHtml(q?.text || '—')}</div></div>`;
+  }
+  let mentionHTML = '';
+  const mentions = Array.isArray(data.mentions) ? data.mentions : [];
+  if(mentions.length){
+    const names = mentions.map(u => {
+      const m = State.roster.find(r=>r.uid === u);
+      return m ? (m.displayName || 'عضو') : 'عضو';
+    });
+    mentionHTML = `<div class="mention-chip">@ ${escapeHtml(names.join(' , @ '))}</div>`;
+  }
+  if(mentions.includes(State.user.uid)) div.classList.add('mention-me');
+
   let seenHTML = '';
-  if(data.sender === 'user'){
+  if(mine){
     seenHTML = `<svg class="seen-icon ${data.seen?'seen':''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
   }
-  div.innerHTML = `<div>${escapeHtml(text)}</div><div class="msg-time">${time} ${seenHTML}</div>`;
-  if(animate) div.classList.add(data.sender === 'user' ? 'enter' : 'enter-admin');
+  const actions = `<div class="msg-actions">
+      <button class="act-btn" data-act="reply" title="رد">&#8617;</button>
+      ${mine ? `<button class="act-btn danger" data-act="delete" title="${WORD_DELETE}">&times;</button>` : ''}
+    </div>`;
+  div.innerHTML = `${actions}${senderHTML}${quoteHTML}${mentionHTML}<div>${escapeHtml(text)}</div><div class="msg-time">${time} ${seenHTML}</div>`;
+  if(animate) div.classList.add(mine ? 'enter' : 'enter-admin');
   wrap.insertBefore(div, els.typingBubble);
-  if(data.sender === 'admin' && !data.seen && State.user){
+
+  div.querySelector('[data-act="reply"]').addEventListener('click', (e)=>{
+    e.stopPropagation();
+    startReply(id, data.senderName || (mine ? 'أنا' : 'المشرف'), text);
+  });
+  const delBtn = div.querySelector('[data-act="delete"]');
+  if(delBtn) delBtn.addEventListener('click', (e)=>{ e.stopPropagation(); deleteOwnMessage(id); });
+
+  let touchTimer;
+  div.addEventListener('touchstart', ()=>{ touchTimer = setTimeout(()=>div.classList.add('touch'), 400); }, {passive:true});
+  div.addEventListener('touchend', ()=>{ clearTimeout(touchTimer); setTimeout(()=>div.classList.remove('touch'), 2200); }, {passive:true});
+  div.addEventListener('touchmove', ()=>{ clearTimeout(touchTimer); div.classList.remove('touch'); }, {passive:true});
+
+  if(State.tab === 'private' && data.sender === 'admin' && !data.seen){
     markAsSeen(id).catch(()=>{});
   }
 }
@@ -673,7 +1104,7 @@ function escapeHtml(s){
 
 async function markAsSeen(msgId){
   try {
-    await updateDoc(doc(db,'chats',State.chatId,'messages',msgId), { seen: true, seenAt: serverTimestamp() });
+    await updateDoc(doc(db,'groups',State.groupId,'members',State.user.uid,'messages',msgId), { seen: true, seenAt: serverTimestamp() });
   } catch(e){ console.warn('markAsSeen failed:', e.code); }
 }
 
@@ -686,31 +1117,113 @@ function scrollToBottom(){
   els.messagesWrap.scrollTo({ top: els.messagesWrap.scrollHeight, behavior: 'smooth' });
 }
 
+/* ============ REPLY ============ */
+function startReply(id, name, text){
+  State.replyTo = { id, name, text };
+  els.replyBarText.textContent = name + ': ' + (text.length > 70 ? text.slice(0,70) + '…' : text);
+  els.replyBar.classList.add('show');
+  els.composer.focus();
+}
+function hideReplyBar(){
+  State.replyTo = null;
+  els.replyBar.classList.remove('show');
+  els.replyBarText.textContent = '';
+}
+els.replyBarCancel.addEventListener('click', hideReplyBar);
+
+/* ============ MENTIONS ============ */
+function openMentionSheet(){
+  if(State.tab !== 'group'){ UI.toast('الإشارات في الجروب بس', 'info'); return; }
+  if(State.roster.length === 0){ UI.toast('مفيش أعضاء تانيين', 'info'); return; }
+  els.mentionList.innerHTML = '';
+  State.roster.forEach(m=>{
+    if(m.uid === State.user.uid) return;
+    const row = document.createElement('div');
+    row.className = 'sheet-item';
+    row.innerHTML = `<span class="sheet-item-label">${escapeHtml(m.displayName || 'عضو')}</span>`;
+    row.addEventListener('click', ()=>{
+      const name = m.displayName || 'عضو';
+      els.composer.value = (els.composer.value.replace(/@$/, '') + '@' + name + ' ');
+      if(!State.pendingMentions.includes(m.uid)) State.pendingMentions.push(m.uid);
+      els.composer.focus();
+      els.sendBtn.disabled = !els.composer.value.trim();
+      els.mentionSheet.classList.remove('show');
+    });
+    els.mentionList.appendChild(row);
+  });
+  els.mentionSheet.classList.add('show');
+}
+els.mentionClose.addEventListener('click', ()=>els.mentionSheet.classList.remove('show'));
+els.mentionSheet.addEventListener('click', (e)=>{ if(e.target === els.mentionSheet) els.mentionSheet.classList.remove('show'); });
+
+/* ============ DELETE (my own message only) ============ */
+async function deleteOwnMessage(msgId){
+  if(!confirm(WORD_DELETE + ' الرسالة دي للكل؟')) return;
+  try {
+    const liveRef = State.tab === 'group'
+      ? doc(db,'groups',State.groupId,'messages',msgId)
+      : doc(db,'groups',State.groupId,'members',State.user.uid,'messages',msgId);
+    const archiveRef = State.tab === 'group'
+      ? doc(db,'groups',State.groupId,'deleted',msgId)
+      : doc(db,'groups',State.groupId,'members',State.user.uid,'deleted',msgId);
+    const snap = await getDoc(liveRef);
+    if(!snap.exists()) return;
+    const d = snap.data();
+    if(d.senderUid !== State.user.uid){ UI.toast('تقدر تحذف رسالتك بس', 'error'); return; }
+    const archive = {
+      sender: d.sender,
+      senderUid: d.senderUid,
+      senderName: d.senderName || '',
+      ct: d.ct,
+      iv: d.iv,
+      v: 2,
+      sentAt: d.sentAt || serverTimestamp(),
+      seen: !!d.seen,
+      deletedAt: serverTimestamp(),
+      deletedBy: State.user.uid
+    };
+    if(d.replyToId) archive.replyToId = d.replyToId;
+    if(Array.isArray(d.mentions)) archive.mentions = d.mentions;
+    await setDoc(archiveRef, archive);
+    await deleteDoc(liveRef);
+  } catch(e){
+    console.error('delete failed', e);
+    UI.toast('فشل الحذف', 'error');
+  }
+}
+
 /* ============ SEND ============ */
 async function handleSend(){
   const text = els.composer.value.trim();
-  if(!text || State.sending || !State.key) return;
+  if(!text || State.sending) return;
+  const key = messageKey();
+  if(!key){ UI.toast('مفتاح التشفير غير متاح', 'error'); return; }
   State.sending = true;
   els.sendBtn.disabled = true;
   els.composer.value = '';
   els.composer.style.height = 'auto';
   try {
-    const encrypted = await Crypto.encrypt(State.key, text);
-    await addDoc(collection(db,'chats',State.chatId,'messages'), {
-      sender: 'user',
-      ciphertext: encrypted.ciphertext,
+    const encrypted = await Crypto.encryptText(key, text);
+    const membership = State.memberships.find(m=>m.groupId === State.groupId);
+    const payload = {
+      sender: 'member',
+      senderUid: State.user.uid,
+      senderName: membership?.displayName || 'عضو',
+      ct: encrypted.ct,
       iv: encrypted.iv,
-      tag: encrypted.tag,
+      v: 2,
       sentAt: serverTimestamp(),
       seen: false
-    });
-    try {
-      await updateDoc(doc(db,'chats',State.chatId), { lastMessageAt: serverTimestamp() });
-    } catch(e){}
+    };
+    if(State.replyTo) payload.replyToId = State.replyTo.id;
+    if(State.pendingMentions.length) payload.mentions = State.pendingMentions.slice();
+    await setDoc(doc(messagesCollection()), payload);
+    hideReplyBar();
+    State.pendingMentions = [];
     const rect = els.sendBtn.getBoundingClientRect();
     Particles.burst(rect.left + rect.width/2, rect.top + rect.height/2, '#00e5a0', 26);
-    if(State.chat?.deleteAdminOnReply){
-      await deleteAdminMessages();
+    if(State.tab === 'private' && State.group?.disappearOnReply){
+      await deleteSeenAdminMessages();
     }
   } catch(e){
     console.error('send error:', e);
@@ -723,20 +1236,85 @@ async function handleSend(){
   }
 }
 
-async function deleteAdminMessages(){
+async function deleteSeenAdminMessages(){
   try {
-    const q = query(collection(db,'chats',State.chatId,'messages'), where('sender','==','admin'), where('seen','==',true));
+    const q = query(
+      collection(db,'groups',State.groupId,'members',State.user.uid,'messages'),
+      where('sender','==','admin'), where('seen','==',true)
+    );
     const snap = await getDocs(q);
     const tasks = [];
     snap.forEach(d=>{
       const el = document.querySelector(`[data-msg-id="${d.id}"]`);
       if(el){ Particles.dissolve(el); el.classList.add('dissolving'); setTimeout(()=>el.remove(), 650); }
       State.renderedIds.delete(d.id);
-      tasks.push(deleteDoc(doc(db,'chats',State.chatId,'messages',d.id)));
+      tasks.push(deleteDoc(doc(db,'groups',State.groupId,'members',State.user.uid,'messages',d.id)));
     });
     await Promise.all(tasks);
-  } catch(e){ console.warn('deleteAdminMessages error:', e); }
+  } catch(e){ console.warn('disappear error:', e.code); }
 }
+
+/* ============ GROUPS SHEET ============ */
+function renderGroupsSheet(){
+  els.groupsList.innerHTML = '';
+  State.memberships.forEach(m=>{
+    const row = document.createElement('div');
+    row.className = 'sheet-item' + (m.groupId === State.groupId ? ' current' : '');
+    row.innerHTML = `<span class="sheet-item-label">${escapeHtml(m.groupName || 'جروب')}</span>` +
+      (m.groupId === State.groupId ? '<span class="status-pill">الحالي</span>' : '');
+    row.addEventListener('click', async ()=>{
+      els.groupsSheet.classList.remove('show');
+      if(m.groupId !== State.groupId) await setActiveGroup(m.groupId);
+    });
+    els.groupsList.appendChild(row);
+  });
+}
+
+/* ============ EVENTS ============ */
+els.loginBtn.addEventListener('click', (e)=>{ UI.ripple(e); handleLogin(); });
+els.codeInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); handleLogin(); } });
+els.codeInput.addEventListener('input', ()=>{
+  const atEnd = els.codeInput.selectionStart === els.codeInput.value.length;
+  els.codeInput.value = Crypto.normalizeCode(els.codeInput.value);
+  if(atEnd) els.codeInput.setSelectionRange(els.codeInput.value.length, els.codeInput.value.length);
+  els.loginError.classList.remove('show');
+  els.codeInput.classList.remove('error');
+});
+
+els.seg.addEventListener('click', (e)=>{
+  const btn = e.target.closest('.seg-btn');
+  if(!btn) return;
+  const tab = btn.dataset.tab;
+  if(tab === State.tab) return;
+  State.tab = tab;
+  State.replyTo = null;
+  State.pendingMentions = [];
+  hideReplyBar();
+  els.seg.querySelectorAll('.seg-btn').forEach(b=>b.classList.toggle('active', b === btn));
+  paintHeader();
+  clearMessages();
+  subscribeToMessages();
+  if(tab === 'group') loadRoster();
+});
+
+els.groupsBtn.addEventListener('click', ()=>{
+  renderGroupsSheet();
+  els.groupsSheet.classList.add('show');
+});
+els.groupsClose.addEventListener('click', ()=>els.groupsSheet.classList.remove('show'));
+els.groupsSheet.addEventListener('click', (e)=>{ if(e.target === els.groupsSheet) els.groupsSheet.classList.remove('show'); });
+els.addCodeBtn.addEventListener('click', ()=>{ els.groupsSheet.classList.remove('show'); showLogin(true); });
+
+els.composer.addEventListener('input', ()=>{
+  els.sendBtn.disabled = !els.composer.value.trim() || State.sending;
+  els.composer.style.height = 'auto';
+  els.composer.style.height = Math.min(els.composer.scrollHeight, 120) + 'px';
+  if(els.composer.value.endsWith('@') && State.tab === 'group') openMentionSheet();
+});
+els.composer.addEventListener('keydown', e=>{
+  if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); handleSend(); }
+});
+els.sendBtn.addEventListener('click', (e)=>{ UI.ripple(e); handleSend(); });
 
 /* ============ PRIVACY ============ */
 document.addEventListener('visibilitychange', ()=>{
@@ -756,9 +1334,8 @@ document.addEventListener('keydown', e=>{
 /* ============ INIT ============ */
 (async ()=>{
   const restored = await restoreSession();
-  if(!restored){ UI.showScreen('login-screen'); }
+  if(!restored){ showLogin(false); }
 })();
 </script>
-
 </body>
 </html>
