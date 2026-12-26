@@ -87,6 +87,16 @@ service cloud.firestore {
         && request.resource.data.deletedBy == request.auth.uid;
     }
 
+    // A message the admin removes from someone else's view. The admin keeps a copy,
+    // marked as deleted by the admin, so the member loses it and the admin can still see it.
+    function adminTombstoneShape() {
+      return request.resource.data.keys().hasOnly(['sender', 'senderUid', 'senderName', 'ct', 'iv', 'v', 'sentAt', 'seen', 'replyToId', 'mentions', 'deletedAt', 'deletedBy', 'deletedByAdmin'])
+        && request.resource.data.v == 2
+        && request.resource.data.ct is string
+        && request.resource.data.iv is string
+        && request.resource.data.deletedByAdmin == true;
+    }
+
     /* ---------------- admin key material ---------------- */
     match /adminKeys/{keyId} {
       allow get, list: if isAdmin();
@@ -117,6 +127,19 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'lastSeenAt']))
         || (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatar', 'lastSeenAt']));
       allow delete: if isAdmin();
+    }
+
+    /* ---------------- deleted accounts ----------------
+       The admin's record of an account they removed. It is written before the
+       account row is deleted and keeps the person's name, so their old messages
+       stay attributed instead of turning into a bare uid. Admin-only, write-once. */
+    match /deletedAccounts/{uid} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['displayName', 'avatar', 'deletedAt', 'deletedBy', 'deletedByAdmin'])
+        && request.resource.data.deletedByAdmin == true;
+      allow update: if false;
+      allow delete: if false;
     }
 
     /* ---------------- groups ---------------- */
@@ -153,7 +176,21 @@ service cloud.firestore {
         allow update, delete: if isAdmin();
 
         // The private chat between this member and the admin.
-        match /messages/{msgId} {
+        /* People the admin removed from this group: kept so their old messages still
+         show who sent them. Written and read by the admin only. */
+      match /former/{uid} {
+        allow get, list: if isAdmin();
+        allow create, update, delete: if isAdmin();
+      }
+
+      /* The avatar images members picked, so two people never get the same one. */
+      match /avatars/{avatarId} {
+        allow get, list: if isAdmin() || isMemberOf(groupId);
+        allow create, update: if isAdmin() || isMemberOf(groupId);
+        allow delete: if isAdmin();
+      }
+
+      match /messages/{msgId} {
           allow get, list: if isAdmin() || (signedIn() && request.auth.uid == uid);
           allow create: if (isAdmin() || (signedIn() && request.auth.uid == uid)) && messageShape();
           allow update: if isAdmin()
@@ -168,7 +205,8 @@ service cloud.firestore {
         // Deleted messages: the sender keeps a copy the admin can read, nobody else can.
         match /deleted/{msgId} {
           allow get, list: if isAdmin();
-          allow create: if signedIn() && request.auth.uid == uid && deletedShape();
+          allow create: if (signedIn() && request.auth.uid == uid && deletedShape())
+            || (isAdmin() && adminTombstoneShape());
           allow update: if false;
           allow delete: if isAdmin();
         }
@@ -186,7 +224,8 @@ service cloud.firestore {
       // Deleted group messages: only the admin keeps the record.
       match /deleted/{msgId} {
         allow get, list: if isAdmin();
-        allow create: if isMemberOf(groupId) && deletedShape();
+        allow create: if (isMemberOf(groupId) && deletedShape())
+          || (isAdmin() && adminTombstoneShape());
         allow update: if false;
         allow delete: if isAdmin();
       }
