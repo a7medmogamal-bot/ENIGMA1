@@ -300,6 +300,48 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 #chat-screen.unlock-in .chat-lock svg{animation:lockOpen 1s var(--ease-out)}
 @keyframes lockOpen{0%{transform:rotate(0) scale(1)}40%{transform:rotate(-18deg) scale(1.18)}100%{transform:rotate(0) scale(1)}}
 #chat-screen.unlock-in .messages-wrap,#chat-screen.unlock-in .composer{animation:riseIn .8s var(--ease-out)}
+
+
+/* link card inside a bubble */
+.link-card{display:flex;gap:10px;align-items:center;margin-top:8px;padding:10px 12px;border-radius:14px;background:rgba(180,99,47,.10);border:1px solid rgba(180,99,47,.28);text-decoration:none;transition:background .2s}
+.link-card:active{background:rgba(180,99,47,.18)}
+.msg.user .link-card{background:rgba(180,99,47,.08);border-color:rgba(180,99,47,.22)}
+.link-ic{width:32px;height:32px;border-radius:10px;background:var(--accent);display:grid;place-items:center;flex-shrink:0}
+.link-ic svg{width:16px;height:16px;color:#fff}
+.link-body{min-width:0;display:flex;flex-direction:column;gap:2px}
+.link-domain{font-size:12.5px;font-weight:700;color:var(--accent-2);direction:ltr;text-align:right}
+.link-url{font-size:11.5px;color:var(--text-dim);direction:ltr;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:230px}
+
+/* ============ chat list ============ */
+#list-screen{padding:0;background:var(--chat)}
+.list-head{display:flex;align-items:flex-start;justify-content:space-between;padding:24px 20px 8px}
+.list-title{font-size:23px;font-weight:700;letter-spacing:-.3px;color:var(--text)}
+.list-sub{font-size:12.5px;color:var(--text-dim);margin-top:5px}
+.list-search{margin:8px 18px 10px;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);border-radius:14px;padding:10px 14px}
+.list-search svg{width:17px;height:17px;color:var(--text-faint);flex-shrink:0}
+.list-search input{flex:1;background:none;border:none;outline:none;color:var(--text);font-family:inherit;font-size:14px}
+.list-search input::placeholder{color:var(--text-faint)}
+.list-filters{display:flex;gap:8px;padding:2px 18px 12px;overflow-x:auto;scrollbar-width:none}
+.list-filters::-webkit-scrollbar{display:none}
+.filter-chip{border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.03);color:var(--text-dim);font-family:inherit;font-size:12.5px;padding:7px 15px;border-radius:999px;cursor:pointer;white-space:nowrap;transition:background .2s,color .2s,border-color .2s}
+.filter-chip.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.conv-list{flex:1;overflow-y:auto;padding:0 8px 96px}
+.conv-row{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:16px;cursor:pointer;transition:background .2s}
+.conv-row:active{background:rgba(255,255,255,.05)}
+.conv-av{width:50px;height:50px;border-radius:15px;display:grid;place-items:center;font-weight:700;font-size:16px;color:#fff;flex-shrink:0;letter-spacing:.5px}
+.conv-main{flex:1;min-width:0}
+.conv-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.conv-name{font-size:15px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv-time{font-size:11.5px;color:var(--text-faint);flex-shrink:0}
+.conv-bottom{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}
+.conv-last{font-size:13px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv-row.unread .conv-name{font-weight:700}
+.conv-row.unread .conv-last{color:#E7E1D6;font-weight:600}
+.conv-badge{min-width:20px;height:20px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 6px;flex-shrink:0}
+.conv-empty{padding:48px 26px;text-align:center;color:var(--text-dim);font-size:13.5px;line-height:1.95}
+.conv-empty strong{display:block;color:var(--text);font-size:15px;margin-bottom:6px}
+#chat-back{display:grid}
+
 @keyframes riseIn{0%{opacity:0;transform:translateY(26px)}100%{opacity:1;transform:translateY(0)}}
 .av{overflow:hidden}
 
@@ -538,8 +580,39 @@ body::before,body::after{display:none}
     </div>
   </section>
 
+  <section id="list-screen" class="screen">
+    <div class="list-head">
+      <div>
+        <div class="list-title">المحادثات</div>
+        <div class="list-sub" id="list-sub">—</div>
+      </div>
+      <button class="hdr-btn" id="list-groups-btn" title="الجروبات">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+          <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+          <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+          <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+        </svg>
+      </button>
+    </div>
+    <div class="list-search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+      <input id="conv-search" type="search" placeholder="ابحث في المحادثات" autocomplete="off">
+    </div>
+    <div class="list-filters" id="conv-filters">
+      <button class="filter-chip active" data-filter="all">الكل</button>
+      <button class="filter-chip" data-filter="unread">غير مقروء</button>
+      <button class="filter-chip" data-filter="groups">الجروبات</button>
+    </div>
+    <div class="conv-list" id="conv-list"></div>
+    <div class="conv-empty" id="conv-empty"><strong>لا محادثات بعد</strong>أضف كود جروب وابدأ.</div>
+  </section>
+
   <section id="chat-screen" class="screen">
     <header class="chat-header">
+      <button class="hdr-btn" id="chat-back" title="رجوع">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
       <div class="chat-avatar">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
@@ -936,7 +1009,14 @@ const els = {
   addCodeBtn: document.getElementById('add-code-btn'),
   mentionSheet: document.getElementById('mention-sheet'),
   mentionList: document.getElementById('mention-list'),
-  mentionClose: document.getElementById('mention-close')
+  mentionClose: document.getElementById('mention-close'),
+  listSub: document.getElementById('list-sub'),
+  convSearch: document.getElementById('conv-search'),
+  convFilters: document.getElementById('conv-filters'),
+  convList: document.getElementById('conv-list'),
+  convEmpty: document.getElementById('conv-empty'),
+  listGroupsBtn: document.getElementById('list-groups-btn'),
+  chatBack: document.getElementById('chat-back')
 };
 
 
@@ -1169,7 +1249,8 @@ async function handleLogin(){
 
     State.addingCode = false;
     els.groupsSheet.classList.remove('show');
-    await setActiveGroup(joined.groupId);
+    await setActiveGroup(joined.groupId, { stay: true });
+    showConversations();
     UI.toast('تم الاتصال بنجاح', 'success');
   } catch(err){
     console.error('Login error:', err);
@@ -1203,7 +1284,7 @@ async function keysFor(membership){
   return entry;
 }
 
-async function setActiveGroup(groupId){
+async function setActiveGroup(groupId, opts){
   const membership = State.memberships.find(m=>m.groupId === groupId);
   if(!membership) return;
   State.groupId = groupId;
@@ -1226,10 +1307,12 @@ async function setActiveGroup(groupId){
   els.seg.querySelectorAll('.seg-btn').forEach(b=>b.classList.toggle('active', b.dataset.tab === 'private'));
   paintHeader();
   clearMessages();
-  UI.showScreen('chat-screen');
-  const chatEl = document.getElementById('chat-screen');
-  chatEl.classList.add('unlock-in');
-  setTimeout(()=>chatEl.classList.remove('unlock-in'), 1200);
+  if(!(opts && opts.stay)){
+    UI.showScreen('chat-screen');
+    const chatEl = document.getElementById('chat-screen');
+    chatEl.classList.add('unlock-in');
+    setTimeout(()=>chatEl.classList.remove('unlock-in'), 1200);
+  }
   subscribeToGroupMeta();
   subscribeToMessages();
   subscribeToCalls();
@@ -1293,7 +1376,8 @@ async function restoreSession(){
     if(alive.length === 0){ clearSession(); return false; }
     State.memberships = alive;
     saveSession();
-    await setActiveGroup(alive[0].groupId);
+    await setActiveGroup(alive[0].groupId, { stay: true });
+    showConversations();
     return true;
   } catch(e){
     console.error('restore failed', e);
@@ -1441,6 +1525,30 @@ async function renderMessage(id, data, animate){
       ${mine ? `<button class="act-btn danger" data-act="delete" title="${WORD_DELETE}">&times;</button>` : ''}
     </div>`;
   div.innerHTML = `${actions}${avHTML}${senderHTML}${quoteHTML}${mentionHTML}<div data-body="1">${escapeHtml(text)}</div><div class="msg-time" data-ts="${(data.sentAt && (data.sentAt.__ts || (data.sentAt.toMillis ? data.sentAt.toMillis() : 0))) || Date.now()}">${time} ${seenHTML}</div>`;
+  const linkMatch = String(text).match(/https?:\/\/[^\s<>"']+/i);
+  if(linkMatch){
+    try {
+      const href = linkMatch[0];
+      const host = new URL(href).hostname.replace(/^www\./,'');
+      const card = document.createElement('a');
+      card.className = 'link-card';
+      card.href = href;
+      card.target = '_blank';
+      card.rel = 'noopener noreferrer';
+      card.innerHTML = '<span class="link-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></span>' +
+        '<span class="link-body"><span class="link-domain"></span><span class="link-url"></span></span>';
+      card.querySelector('.link-domain').textContent = host;
+      card.querySelector('.link-url').textContent = href;
+      const bodyEl = div.querySelector('[data-body="1"]');
+      if(bodyEl){
+        const rest = String(text).replace(linkMatch[0], '').replace(/\s+/g,' ').trim();
+        if(rest) bodyEl.textContent = rest;
+        else bodyEl.style.display = 'none';
+      }
+      const timeEl = div.querySelector('.msg-time');
+      div.insertBefore(card, timeEl);
+    } catch(_){}
+  }
   if(State.justSent && State.justSent.has(id)){ div.classList.add('send-in'); State.justSent.delete(id); }
   div.classList.add('decrypt-pulse');
   setTimeout(()=>div.classList.remove('decrypt-pulse'), 900);
@@ -1460,7 +1568,8 @@ async function renderMessage(id, data, animate){
   div.addEventListener('touchend', ()=>{ clearTimeout(touchTimer); setTimeout(()=>div.classList.remove('touch'), 2200); }, {passive:true});
   div.addEventListener('touchmove', ()=>{ clearTimeout(touchTimer); div.classList.remove('touch'); }, {passive:true});
 
-  if(State.tab === 'private' && data.sender === 'admin' && !data.seen){
+  const chatVisible = document.getElementById('chat-screen').classList.contains('active');
+  if(chatVisible && State.tab === 'private' && data.sender === 'admin' && !data.seen){
     markAsSeen(id).catch(()=>{});
   }
 }
@@ -1625,6 +1734,158 @@ async function deleteSeenAdminMessages(){
     await Promise.all(tasks);
   } catch(e){ console.warn('disappear error:', e.code); }
 }
+
+
+/* ============ CHAT LIST ============ */
+State.convs = [];
+State.convFilter = 'all';
+State.convQuery = '';
+
+// Arabic-Indic digits everywhere the app shows a number or a time.
+function arNum(n){
+  return String(n).replace(/[0-9]/g, d=>'٠١٢٣٤٥٦٧٨٩'[+d]);
+}
+function arabicCount(n, one, two, few, many){
+  if(n === 1) return one;
+  if(n === 2) return two;
+  if(n >= 3 && n <= 10) return arNum(n) + ' ' + few;
+  return arNum(n) + ' ' + many;
+}
+function fmtClock(ts){
+  try {
+    const d = ts && ts.toDate ? ts.toDate() : (ts ? new Date(ts) : null);
+    if(!d || isNaN(d.getTime())) return '';
+    const now = new Date();
+    if(d.toDateString() === now.toDateString()){
+      return d.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'});
+    }
+    const days = Math.round((new Date(now.getFullYear(),now.getMonth(),now.getDate()) - new Date(d.getFullYear(),d.getMonth(),d.getDate())) / 86400000);
+    if(days === 1) return 'أمس';
+    if(days > 1 && days < 7) return d.toLocaleDateString('ar-EG',{weekday:'long'});
+    return arNum(String(d.getDate()).padStart(2,'0')) + '/' + arNum(String(d.getMonth()+1).padStart(2,'0'));
+  } catch(_){ return ''; }
+}
+
+function convInitials(name){
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if(!parts.length) return '؟';
+  if(parts.length === 1) return parts[0].charAt(0);
+  return parts[0].charAt(0) + parts[1].charAt(0);
+}
+
+async function conversationFor(m){
+  const conv = { groupId: m.groupId, name: m.groupName || 'جروب', adminName: '', lastText: '', lastTime: null, unread: 0, avatar: m.avatar || '0' };
+  try {
+    const groupSnap = await getDoc(doc(db,'groups',m.groupId));
+    if(groupSnap.exists()){
+      const g = groupSnap.data();
+      conv.adminName = g.adminDisplayName || '';
+      if(g.name) conv.name = g.name;
+    }
+  } catch(_){}
+  try {
+    const keys = await keysFor(m);
+    // One plain read per thread, no orderBy and no composite index: the newest page
+    // is enough for a preview line and the unread count.
+    const snap = await getDocs(collection(db,'groups',m.groupId,'members',State.user.uid,'messages'));
+    const docs = snap.docs.map(d=>({ id: d.id, ...d.data() }));
+    conv.unread = docs.filter(d=>d.sender === 'admin' && !d.seen).length;
+    docs.sort((a,b)=>{
+      const ta = a.sentAt && a.sentAt.toMillis ? a.sentAt.toMillis() : 0;
+      const tb = b.sentAt && b.sentAt.toMillis ? b.sentAt.toMillis() : 0;
+      return ta - tb;
+    });
+    const last = docs[docs.length - 1];
+    if(last){
+      conv.lastTime = last.sentAt || null;
+      let text = 'رسالة';
+      if(last.ct){
+        try { text = await Crypto.decryptText(keys.privateKey, last.ct, last.iv); } catch(_){ text = 'رسالة'; }
+      }
+      conv.lastText = (last.senderUid === State.user.uid ? 'أنت: ' : '') + text;
+    }
+  } catch(e){ console.warn('conversation preview:', e.code); }
+  return conv;
+}
+
+async function loadConversations(){
+  if(!State.user || !State.memberships) return;
+  const rows = [];
+  for(const m of State.memberships){ rows.push(await conversationFor(m)); }
+  State.convs = rows.sort((a,b)=>{
+    const ta = a.lastTime && a.lastTime.toMillis ? a.lastTime.toMillis() : 0;
+    const tb = b.lastTime && b.lastTime.toMillis ? b.lastTime.toMillis() : 0;
+    return tb - ta;
+  });
+  const totalUnread = State.convs.reduce((n,c)=>n + (c.unread ? 1 : 0), 0);
+  if(els.listSub){
+    const total = State.convs.length;
+    if(!total){
+      els.listSub.textContent = 'لسه مفيش محادثات';
+    } else {
+      let line = arabicCount(total, 'محادثة واحدة', 'محادثتان', 'محادثات', 'محادثة');
+      if(totalUnread === 1) line += '، واحدة فيها رسائل جديدة';
+      else if(totalUnread === 2) line += '، اثنتان فيهما رسائل جديدة';
+      else if(totalUnread > 2) line += '، ' + arabicCount(totalUnread, 'واحدة فيها رسائل جديدة', 'اثنتان فيهما رسائل جديدة', 'محادثات فيها رسائل جديدة', 'محادثة فيها رسائل جديدة');
+      els.listSub.textContent = line;
+    }
+  }
+  renderConversations();
+}
+
+function renderConversations(){
+  if(!els.convList) return;
+  const q = String(State.convQuery || '').trim().toLowerCase();
+  const rows = (State.convs || []).filter(c=>{
+    if(State.convFilter === 'unread' && !c.unread) return false;
+    if(State.convFilter === 'groups' && !c.groupId) return false;
+    if(q && !((c.name + ' ' + c.adminName + ' ' + c.lastText).toLowerCase().includes(q))) return false;
+    return true;
+  });
+  els.convList.innerHTML = '';
+  if(els.convEmpty) els.convEmpty.style.display = rows.length ? 'none' : 'block';
+  rows.forEach(c=>{
+    const row = document.createElement('div');
+    row.className = 'conv-row' + (c.unread ? ' unread' : '');
+    row.dataset.gid = c.groupId;
+    const badge = c.unread ? `<span class="conv-badge">${c.unread > 99 ? arNum(99) + '+' : arNum(c.unread)}</span>` : '';
+    row.innerHTML =
+      `<div class="conv-av" style="background:${avatarColor(c.avatar)}">${escapeHtml(convInitials(c.name))}</div>` +
+      `<div class="conv-main">` +
+        `<div class="conv-top"><span class="conv-name">${escapeHtml(c.name)}</span><span class="conv-time">${fmtClock(c.lastTime)}</span></div>` +
+        `<div class="conv-bottom"><span class="conv-last">${escapeHtml(c.lastText || 'لا رسائل بعد')}</span>${badge}</div>` +
+      `</div>`;
+    row.addEventListener('click', ()=>{ openConversation(c.groupId); });
+    els.convList.appendChild(row);
+  });
+}
+
+async function openConversation(groupId){
+  if(groupId !== State.groupId) await setActiveGroup(groupId);
+  else UI.showScreen('chat-screen');
+}
+
+function showConversations(){
+  UI.showScreen('list-screen');
+  loadConversations();
+}
+
+if(els.convSearch) els.convSearch.addEventListener('input', ()=>{
+  State.convQuery = els.convSearch.value;
+  renderConversations();
+});
+if(els.convFilters) els.convFilters.addEventListener('click', (e)=>{
+  const chip = e.target.closest('.filter-chip');
+  if(!chip) return;
+  State.convFilter = chip.dataset.filter;
+  els.convFilters.querySelectorAll('.filter-chip').forEach(c=>c.classList.toggle('active', c === chip));
+  renderConversations();
+});
+if(els.listGroupsBtn) els.listGroupsBtn.addEventListener('click', ()=>{
+  els.groupsSheet.classList.add('show');
+  renderGroupsSheet();
+});
+if(els.chatBack) els.chatBack.addEventListener('click', showConversations);
 
 /* ============ GROUPS SHEET ============ */
 function renderGroupsSheet(){
@@ -2105,8 +2366,13 @@ window.DexterCall = {
   if(!nav) return;
   function sync(){
     var chat = document.getElementById('chat-screen');
-    var on = chat && chat.classList.contains('active');
-    nav.classList.toggle('show', !!on);
+    var list = document.getElementById('list-screen');
+    var chatOn = !!(chat && chat.classList.contains('active'));
+    var listOn = !!(list && list.classList.contains('active'));
+    nav.classList.toggle('show', chatOn || listOn);
+    nav.querySelectorAll('.dx-nav-item').forEach(function(x){
+      x.classList.toggle('active', x.dataset.nav === 'chat' && (chatOn || listOn));
+    });
   }
   new MutationObserver(sync).observe(document.body, {subtree:true, attributes:true, attributeFilter:['class']});
   sync();
@@ -2115,7 +2381,7 @@ window.DexterCall = {
     var k = b.dataset.nav;
     if(k === 'groups'){ var g = document.getElementById('groups-btn'); if(g) g.click(); }
     if(k === 'lock'){ var l = document.querySelector('.chat-lock'); if(l) l.click(); }
-    if(k === 'chat'){ /* already here */ }
+    if(k === 'chat'){ var cb = document.getElementById('chat-back'); if(cb) cb.click(); }
     nav.querySelectorAll('.dx-nav-item').forEach(function(x){ x.classList.toggle('active', x === b); });
   });
 })();
