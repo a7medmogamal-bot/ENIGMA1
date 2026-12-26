@@ -41,8 +41,8 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 
 #app{position:relative;z-index:1;height:100%;display:flex;flex-direction:column;max-width:520px;margin:0 auto;isolation:isolate}
 
-.screen{position:absolute;inset:0;display:flex;flex-direction:column;padding:max(24px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom));opacity:0;pointer-events:none;transform:scale(.96) translateY(10px);filter:blur(6px);transition:opacity .5s var(--ease),transform .55s var(--ease),filter .5s var(--ease)}
-.screen.active{opacity:1;pointer-events:auto;transform:scale(1) translateY(0);filter:blur(0)}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;padding:max(24px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom));opacity:0;pointer-events:none;transform:scale(.98) translateY(8px);transition:opacity .28s var(--ease),transform .3s var(--ease)}
+.screen.active{opacity:1;pointer-events:auto;transform:scale(1) translateY(0)}
 
 #login-screen{align-items:center;justify-content:center;gap:28px;text-align:center}
 .logo-wrap{position:relative;width:96px;height:96px;display:grid;place-items:center;animation:logoPulse 4s ease-in-out infinite}
@@ -84,7 +84,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .error-msg.show{opacity:1;transform:translateY(0)}
 
 #chat-screen{padding:0}
-.chat-header{display:flex;align-items:center;gap:12px;padding:calc(max(16px,env(safe-area-inset-top)) + 4px) 18px 14px;background:linear-gradient(180deg,rgba(10,14,26,.92),rgba(10,14,26,.6));backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-bottom:1px solid var(--glass-border);z-index:10}
+.chat-header{display:flex;align-items:center;gap:12px;padding:calc(max(16px,env(safe-area-inset-top)) + 4px) 18px 14px;background:#101114;border-bottom:1px solid var(--glass-border);z-index:10}
 .chat-avatar{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,rgba(56,189,248,.25),rgba(124,92,255,.2));border:1px solid var(--glass-border-strong);display:grid;place-items:center;position:relative;flex-shrink:0}
 .chat-avatar svg{width:22px;height:22px;color:var(--accent-2)}
 .chat-avatar .online-dot{position:absolute;bottom:-2px;right:-2px;width:13px;height:13px;border-radius:50%;background:var(--accent);border:2px solid var(--bg-1);box-shadow:0 0 8px var(--accent)}
@@ -125,7 +125,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .typing-bubble span:nth-child(3){animation-delay:.3s}
 @keyframes typingBounce{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-6px);opacity:1}}
 
-.composer{display:flex;align-items:flex-end;gap:10px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(0deg,rgba(10,14,26,.96),rgba(10,14,26,.72));backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1px solid var(--glass-border)}
+.composer{display:flex;align-items:flex-end;gap:10px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:#0E0F12;border-top:1px solid var(--glass-border)}
 .composer-input{flex:1;background:rgba(0,0,0,.4);border:1px solid var(--glass-border);border-radius:22px;color:var(--text);font-size:15px;padding:13px 18px;max-height:120px;resize:none;outline:none;line-height:1.4;transition:border-color .3s,box-shadow .3s,background .3s}
 .composer-input::placeholder{color:var(--text-faint)}
 .composer-input:focus{border-color:rgba(0,229,160,.4);background:rgba(0,229,160,.03);box-shadow:0 0 0 3px rgba(0,229,160,.08)}
@@ -151,7 +151,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .loader-text{font-size:13px;color:var(--text-dim);letter-spacing:2px;text-transform:uppercase;animation:pulseText 1.5s ease-in-out infinite}
 @keyframes pulseText{0%,100%{opacity:.4}50%{opacity:1}}
 
-#particles-canvas{position:fixed;inset:0;width:100%;height:100%;z-index:500;pointer-events:none}
 
 #app.blurred{filter:blur(20px) brightness(.4);transition:filter .3s var(--ease);pointer-events:none}
 
@@ -670,7 +669,6 @@ body::before,body::after{display:none}
 </div>
 
 <div id="toast-container"></div>
-<canvas id="particles-canvas"></canvas>
 
 <div class="sheet-overlay" id="groups-sheet">
   <div class="sheet">
@@ -905,6 +903,8 @@ const UI = (() => {
 
 const Particles = (() => {
   const canvas = document.getElementById('particles-canvas');
+  // The full-screen particle layer is gone: no canvas, no animation loop, no per-frame cost.
+  if(!canvas) return { burst(){}, dissolve(){}, loop(){} };
   const ctx = canvas.getContext('2d');
   let parts = [];
   let raf = null;
@@ -1324,7 +1324,6 @@ async function setActiveGroup(groupId, opts){
   subscribeToGroupMeta();
   subscribeToMessages();
   loadRoster();
-  setTimeout(()=>els.composer.focus(), 400);
 }
 
 function paintHeader(){
@@ -1616,7 +1615,6 @@ function startReply(id, name, text){
   State.replyTo = { id, name, text };
   els.replyBarText.textContent = name + ': ' + (text.length > 70 ? text.slice(0,70) + '…' : text);
   els.replyBar.classList.add('show');
-  els.composer.focus();
 }
 function hideReplyBar(){
   State.replyTo = null;
@@ -1639,8 +1637,7 @@ function openMentionSheet(){
       const name = m.displayName || 'عضو';
       els.composer.value = (els.composer.value.replace(/@$/, '') + '@' + name + ' ');
       if(!State.pendingMentions.includes(m.uid)) State.pendingMentions.push(m.uid);
-      els.composer.focus();
-      els.sendBtn.disabled = !els.composer.value.trim();
+        els.sendBtn.disabled = !els.composer.value.trim();
       els.mentionSheet.classList.remove('show');
     });
     els.mentionList.appendChild(row);
@@ -1731,7 +1728,6 @@ async function handleSend(){
   } finally {
     State.sending = false;
     els.sendBtn.disabled = !els.composer.value.trim();
-    els.composer.focus();
   }
 }
 
@@ -1899,10 +1895,12 @@ if(els.convFilters) els.convFilters.addEventListener('click', (e)=>{
   els.convFilters.querySelectorAll('.filter-chip').forEach(c=>c.classList.toggle('active', c === chip));
   renderConversations();
 });
-if(els.listGroupsBtn) els.listGroupsBtn.addEventListener('click', ()=>{
-  els.groupsSheet.classList.add('show');
-  renderGroupsSheet();
-});
+function showGroupsPage(){
+  State.convFilter = 'groups';
+  if(els.convFilters) els.convFilters.querySelectorAll('.filter-chip').forEach(c=>c.classList.toggle('active', c.dataset.filter === 'groups'));
+  showConversations();
+}
+if(els.listGroupsBtn) els.listGroupsBtn.addEventListener('click', showGroupsPage);
 if(els.chatBack) els.chatBack.addEventListener('click', showConversations);
 
 /* ============ GROUPS SHEET ============ */
@@ -1948,10 +1946,7 @@ els.seg.addEventListener('click', (e)=>{
   if(tab === 'group') loadRoster();
 });
 
-els.groupsBtn.addEventListener('click', ()=>{
-  renderGroupsSheet();
-  els.groupsSheet.classList.add('show');
-});
+els.groupsBtn.addEventListener('click', showGroupsPage);
 els.groupsClose.addEventListener('click', ()=>els.groupsSheet.classList.remove('show'));
 els.groupsSheet.addEventListener('click', (e)=>{ if(e.target === els.groupsSheet) els.groupsSheet.classList.remove('show'); });
 els.addCodeBtn.addEventListener('click', ()=>{ els.groupsSheet.classList.remove('show'); showLogin(true); });
@@ -2024,7 +2019,7 @@ document.addEventListener('keydown', e=>{
   nav.addEventListener('click', function(e){
     var b = e.target.closest('.dx-nav-item'); if(!b) return;
     var k = b.dataset.nav;
-    if(k === 'groups'){ var g = document.getElementById('groups-btn'); if(g) g.click(); }
+    if(k === 'groups'){ var l = document.getElementById('list-groups-btn'); if(l) l.click(); }
     if(k === 'chat'){ var cb = document.getElementById('chat-back'); if(cb) cb.click(); }
     nav.querySelectorAll('.dx-nav-item').forEach(function(x){ x.classList.toggle('active', x === b); });
   });
@@ -2035,11 +2030,6 @@ document.addEventListener('keydown', e=>{
 .dx-day span{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.08);color:#C9C4BA;font-size:11px;padding:4px 12px;border-radius:10px;letter-spacing:.02em}
 .seen-icon{width:15px;height:15px;vertical-align:-2px;color:#8C8880}
 .seen-icon.seen{color:#B4632F}
-.dx-composer-icons{display:flex;align-items:center;gap:6px;padding-inline-end:2px}
-.dx-cbtn{width:34px;height:34px;border-radius:50%;background:transparent;border:none;color:#A8A39A;display:grid;place-items:center;cursor:pointer;transition:color .18s,background .18s}
-.dx-cbtn:active{background:rgba(255,255,255,.08);color:#F4F1EB}
-.dx-cbtn svg{width:20px;height:20px}
-.dx-cbtn.dx-mic{background:#B4632F;color:#fff}
 </style>
 <script id="dx-chat-js">
 (function(){
@@ -2081,19 +2071,9 @@ document.addEventListener('keydown', e=>{
   var mo = new MutationObserver(function(){ clearTimeout(window.__dxDayT); window.__dxDayT = setTimeout(decorate, 120); });
   mo.observe(wrap, {childList:true, subtree:false});
 
-  /* composer icon row */
-  var comp = document.querySelector('.composer');
-  if(comp && !comp.querySelector('.dx-composer-icons')){
-    var row = document.createElement('div');
-    row.className = 'dx-composer-icons';
-    row.innerHTML = ''
-      + '<button class="dx-cbtn" title="إيموجي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/></svg></button>'
-      + '<button class="dx-cbtn" title="كاميرا"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg></button>'
-      + '<button class="dx-cbtn" title="مرفق"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5 12 19.5a4.5 4.5 0 0 1-6.4-6.4l8-8a3 3 0 0 1 4.3 4.3l-8 8a1.5 1.5 0 0 1-2.1-2.1l7-7"/></svg></button>'
-      + '<button class="dx-cbtn dx-mic" title="تسجيل صوتي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>';
-    comp.insertBefore(row, comp.firstChild);
-  }
+  
 })();
 </script>
+
 </body>
 </html>
