@@ -244,8 +244,66 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .msg.admin[data-av]{margin-right:32px}
 .msg.admin[data-av]::before{right:-32px}
 
+
+/* --- v2 additions --- */
+.field-hint{font-size:11.5px;color:var(--text-faint);line-height:1.7;margin:-4px 2px 16px;text-align:right}
+.seg{display:flex;gap:6px;padding:10px 16px 2px;position:relative;z-index:9}
+.seg-btn{flex:1;height:38px;border-radius:12px;background:rgba(120,180,255,.06);border:1px solid var(--glass-border);color:var(--text-dim);font-size:13px;font-weight:600;font-family:inherit;transition:background .25s,border-color .25s,color .25s}
+.seg-btn.active{background:rgba(0,229,160,.12);border-color:rgba(0,229,160,.35);color:var(--accent)}
+.msg-sender{font-size:10.5px;font-weight:700;color:var(--accent-2);margin-bottom:3px;letter-spacing:.2px}
+.hdr-btn{width:38px;height:38px;border-radius:12px;background:rgba(120,180,255,.08);border:1px solid var(--glass-border);display:grid;place-items:center;flex-shrink:0}
+.hdr-btn svg{width:17px;height:17px;color:var(--text-dim)}
+.msg-actions{position:absolute;top:-10px;left:-6px;display:none;gap:6px;z-index:3}
+.msg:hover .msg-actions,.msg.touch .msg-actions{display:flex}
+.act-btn{width:24px;height:24px;border-radius:50%;background:rgba(20,28,45,.96);border:1px solid var(--glass-border-strong);color:var(--text-dim);display:grid;place-items:center;font-size:13px;line-height:1;font-family:inherit}
+.act-btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.quote{border-right:2px solid var(--accent);padding:4px 8px;margin-bottom:6px;background:rgba(0,0,0,.25);border-radius:8px}
+.quote-name{font-size:10.5px;font-weight:700;color:var(--accent)}
+.quote-text{font-size:12px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.mention-chip{display:inline-block;font-size:10.5px;font-weight:700;color:var(--accent-2);background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.3);border-radius:8px;padding:1px 6px;margin-bottom:5px}
+.msg.mention-me{border-color:rgba(56,189,248,.6);box-shadow:0 0 0 2px rgba(56,189,248,.16)}
+.tombstone{font-size:10.5px;font-weight:700;color:var(--danger);margin-bottom:4px}
+.msg.tomb{opacity:.95}
+.reply-bar{display:none;align-items:center;gap:10px;padding:8px 14px;background:rgba(56,189,248,.08);border-top:1px solid var(--glass-border)}
+.reply-bar.show{display:flex}
+.reply-bar-text{flex:1;font-size:12px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.reply-bar-cancel{width:26px;height:26px;border-radius:50%;background:rgba(255,85,119,.15);color:var(--danger);border:1px solid rgba(255,85,119,.3);font-size:15px;line-height:1;font-family:inherit}
+.sheet-overlay{position:fixed;inset:0;z-index:800;background:rgba(0,0,0,.7);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:flex-end;justify-content:center}
+.sheet-overlay.show{display:flex}
+.sheet{width:100%;max-width:520px;background:var(--glass-strong);border-top:1px solid var(--glass-border-strong);border-radius:24px 24px 0 0;padding:8px 0 calc(20px + env(safe-area-inset-bottom));max-height:80vh;overflow-y:auto}
+.sheet-handle{width:40px;height:4px;border-radius:2px;background:rgba(120,180,255,.3);margin:8px auto 16px}
+.sheet-title{font-size:16px;font-weight:600;padding:0 20px 12px;color:var(--text)}
+.sheet-item{display:flex;align-items:center;gap:12px;padding:14px 20px;font-size:14px;color:var(--text);border-top:1px solid rgba(120,180,255,.06)}
+.sheet-item:active{background:rgba(120,180,255,.06)}
+.sheet-item-label{flex:1;text-align:right}
+.sheet-item.current{color:var(--accent)}
+.status-pill{font-size:9.5px;padding:2px 8px;border-radius:8px;font-weight:600;background:rgba(0,229,160,.15);color:var(--accent);border:1px solid rgba(0,229,160,.25)}
+.av{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:800;color:#04120c;background:var(--av-color,#00e5a0);flex-shrink:0}
+.av-lg{width:38px;height:38px;font-size:12.5px;border-radius:13px}
+.av-opt{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;color:#04120c;background:var(--av-color);border:2px solid transparent;font-family:inherit}
+.av-opt.sel{border-color:#fff;box-shadow:0 0 0 2px rgba(0,229,160,.55)}
+.avatar-picker{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.msg-av{position:absolute;bottom:0;width:24px;height:24px;border-radius:50%;overflow:hidden;display:block}
+.msg.user.has-av{margin-left:32px}
+.msg.user.has-av .msg-av{left:-32px}
+.msg.admin.has-av{margin-right:32px}
+.msg.admin.has-av .msg-av{right:-32px}
+@keyframes sendIn{0%{transform:scaleY(.08);opacity:.25;box-shadow:0 0 26px var(--accent)}100%{transform:scaleY(1);opacity:1}}
+.msg.send-in{animation:sendIn .42s var(--ease-out)}
+@keyframes pulseDot{0%{box-shadow:0 0 0 0 rgba(0,229,160,.55)}100%{box-shadow:0 0 0 14px rgba(0,229,160,0)}}
+.msg.decrypt-pulse::after{content:'';position:absolute;top:6px;right:8px;width:5px;height:5px;border-radius:50%;background:var(--accent);animation:pulseDot .9s ease-out}
+.msg.collapse{max-height:0!important;opacity:0;transform:scaleY(.15);transition:all .4s var(--ease);overflow:hidden;padding-top:0;padding-bottom:0;margin-top:0;margin-bottom:0;border-width:0}
+.msg-ghost{align-self:center;font-size:10.5px;color:var(--text-faint);opacity:.85;transition:opacity .7s;padding:2px 0}
+.msg-ghost.gone{opacity:0}
+#chat-screen.unlock-in .chat-lock svg{animation:lockOpen 1s var(--ease-out)}
+@keyframes lockOpen{0%{transform:rotate(0) scale(1)}40%{transform:rotate(-18deg) scale(1.18)}100%{transform:rotate(0) scale(1)}}
+#chat-screen.unlock-in .messages-wrap,#chat-screen.unlock-in .composer{animation:riseIn .8s var(--ease-out)}
+@keyframes riseIn{0%{opacity:0;transform:translateY(26px)}100%{opacity:1;transform:translateY(0)}}
+.av{overflow:hidden}
+
 </style>
 </head>
+
 
 
 <body>
@@ -459,7 +517,7 @@ const Crypto = (() => {
   /* ---- admin identity ---- */
   async function generateAdminKeypair(){
     const kp = await crypto.subtle.generateKey(
-      { name:'RSA-OAEP', modulusLength:2048, publicExponent:new Uint8Array([1,0,1]), hash:'SHA-256' },
+      { name:'RSA-OAEP', modulusLength:4096, publicExponent:new Uint8Array([1,0,1]), hash:'SHA-256' },
       true, ['encrypt','decrypt','wrapKey','unwrapKey']
     );
     const spki = await crypto.subtle.exportKey('spki', kp.publicKey);
@@ -659,6 +717,7 @@ const State = {
   unsubMessages: null,
   unsubGroupMeta: null,
   renderedIds: new Set(),
+  justSent: new Set(),
   sending: false
 };
 
@@ -702,6 +761,77 @@ function initialsOf(name){
   const a = parts[0][0] || '';
   const b = parts[1] ? parts[1][0] : '';
   return (a + b).toUpperCase();
+}
+
+/* ============ SIGILS (geometric, deterministic from the name) ============ */
+function hashName(name){
+  let h = 0;
+  const s = String(name || '?');
+  for(let i=0;i<s.length;i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
+}
+const SIGIL_OUTER = [
+  '<circle cx="12" cy="12" r="7.5" fill="none" stroke-width="1.6"/>',
+  '<rect x="4.5" y="4.5" width="15" height="15" rx="3" fill="none" stroke-width="1.6"/>',
+  '<polygon points="12,3.5 20.5,20 3.5,20" fill="none" stroke-width="1.6"/>',
+  '<path d="M12 3.5 L20.5 12 L12 20.5 L3.5 12 Z" fill="none" stroke-width="1.6"/>',
+  '<path d="M4 12 h16 M12 4 v16" fill="none" stroke-width="1.6"/>',
+  '<polygon points="12,2.5 21.5,12 12,21.5 2.5,12" fill="none" stroke-width="1.4"/><circle cx="12" cy="12" r="4.5" fill="none" stroke-width="1.2"/>'
+];
+const SIGIL_INNER = [
+  '<circle cx="12" cy="12" r="2.6"/>',
+  '<rect x="9.2" y="9.2" width="5.6" height="5.6" rx="1"/>',
+  '<circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="12" r="5" fill="none" stroke-width="1.1"/>',
+  '<path d="M7.5 12 h9" stroke-width="2"/>',
+  '<circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/>',
+  '<path d="M12 7.5 v9" stroke-width="2"/>'
+];
+function sigilSVG(name, avatarId, size){
+  const h = hashName(name);
+  const color = avatarColor(avatarId);
+  const outer = SIGIL_OUTER[h % SIGIL_OUTER.length];
+  const inner = SIGIL_INNER[(h >> 3) % SIGIL_INNER.length];
+  const rot = (h >> 5) % 360;
+  const sz = size || 24;
+  return '<svg viewBox="0 0 24 24" width="' + sz + '" height="' + sz + '" aria-hidden="true">'
+    + '<g transform="rotate(' + rot + ' 12 12)" fill="#04120c" stroke="#04120c">'
+    + '<circle cx="12" cy="12" r="11.5" fill="' + color + '" stroke="none"/>'
+    + outer + inner
+    + '</g></svg>';
+}
+
+
+/* ============ MOTION ============ */
+const GLYPHS = '\u259A\u259E\u2591\u2592\u2593#%&@$/\\|';
+function animateDelete(el, done){
+  if(!el || el.classList.contains('unraveling')){ if(done) done(); return; }
+  const body = el.querySelector('[data-body]');
+  if(!body){ if(done) done(); return; }
+  el.classList.add('unraveling');
+  const original = body.textContent || '';
+  let frame = 0;
+  const total = 9;
+  const iv = setInterval(()=>{
+    frame++;
+    body.textContent = original.split('').map(ch=>{
+      if(ch === ' ') return ' ';
+      return Math.random() < (frame / total) ? GLYPHS[Math.floor(Math.random()*GLYPHS.length)] : ch;
+    }).join('');
+    if(frame >= total){
+      clearInterval(iv);
+      el.classList.add('collapse');
+      setTimeout(()=>{ if(done) done(); }, 420);
+    }
+  }, 45);
+}
+function ghostAfter(el, text){
+  const ghost = document.createElement('div');
+  ghost.className = 'msg-ghost';
+  ghost.textContent = text;
+  if(el && el.parentNode) el.parentNode.insertBefore(ghost, el.nextSibling);
+  else document.getElementById('messages-wrap').appendChild(ghost);
+  setTimeout(()=>ghost.classList.add('gone'), 1600);
+  setTimeout(()=>ghost.remove(), 2400);
 }
 
 /* ============ SESSION ============ */
@@ -906,6 +1036,9 @@ async function setActiveGroup(groupId){
   paintHeader();
   clearMessages();
   UI.showScreen('chat-screen');
+  const chatEl = document.getElementById('chat-screen');
+  chatEl.classList.add('unlock-in');
+  setTimeout(()=>chatEl.classList.remove('unlock-in'), 1200);
   subscribeToGroupMeta();
   subscribeToMessages();
   loadRoster();
@@ -1006,6 +1139,7 @@ function subscribeToMessages(){
         if(icon && data.seen){ icon.classList.add('seen'); }
       } else if(change.type === 'removed'){
         const el = document.querySelector(`[data-msg-id="${change.doc.id}"]`);
+        if(el && el.classList.contains('unraveling')){ State.renderedIds.delete(change.doc.id); return; }
         if(el){ Particles.dissolve(el); el.classList.add('dissolving'); setTimeout(()=>el.remove(), 650); }
         State.renderedIds.delete(change.doc.id);
         State.textCache.delete(change.doc.id);
@@ -1043,15 +1177,17 @@ async function renderMessage(id, data, animate){
     const rosterEntry = State.roster.find(r=>r.uid === data.senderUid);
     const avId = rosterEntry ? rosterEntry.avatar : '2';
     const avName = rosterEntry ? rosterEntry.displayName : (data.senderName || 'المشرف');
-    div.setAttribute('data-av','1');
-    div.dataset.initials = initialsOf(avName);
-    div.style.setProperty('--av-color', avatarColor(avId));
+    div.classList.add('has-av');
+    const avEl = document.createElement('span');
+    avEl.className = 'msg-av';
+    avEl.innerHTML = sigilSVG(avName, avId, 24);
+    div.appendChild(avEl);
   }
 
   const time = UI.timeStr(data.sentAt);
   let senderHTML = '';
   if(State.tab === 'group' && !mine && data.senderName){
-    senderHTML = `<div class="msg-sender">${escapeHtml(data.senderName)}</div>`;
+    senderHTML = `<div class="msg-sender" style="color:${avatarColor(avId)}">${escapeHtml(data.senderName)}</div>`;
   }
   let quoteHTML = '';
   if(data.replyToId){
@@ -1077,7 +1213,10 @@ async function renderMessage(id, data, animate){
       <button class="act-btn" data-act="reply" title="رد">&#8617;</button>
       ${mine ? `<button class="act-btn danger" data-act="delete" title="${WORD_DELETE}">&times;</button>` : ''}
     </div>`;
-  div.innerHTML = `${actions}${senderHTML}${quoteHTML}${mentionHTML}<div>${escapeHtml(text)}</div><div class="msg-time">${time} ${seenHTML}</div>`;
+  div.innerHTML = `${actions}${senderHTML}${quoteHTML}${mentionHTML}<div data-body="1">${escapeHtml(text)}</div><div class="msg-time">${time} ${seenHTML}</div>`;
+  if(State.justSent && State.justSent.has(id)){ div.classList.add('send-in'); State.justSent.delete(id); }
+  div.classList.add('decrypt-pulse');
+  setTimeout(()=>div.classList.remove('decrypt-pulse'), 900);
   if(animate) div.classList.add(mine ? 'enter' : 'enter-admin');
   wrap.insertBefore(div, els.typingBubble);
 
@@ -1159,6 +1298,8 @@ els.mentionSheet.addEventListener('click', (e)=>{ if(e.target === els.mentionShe
 /* ============ DELETE (my own message only) ============ */
 async function deleteOwnMessage(msgId){
   if(!confirm(WORD_DELETE + ' الرسالة دي للكل؟')) return;
+  const el = document.querySelector(`[data-msg-id="${msgId}"]`);
+  animateDelete(el);
   try {
     const liveRef = State.tab === 'group'
       ? doc(db,'groups',State.groupId,'messages',msgId)
@@ -1186,6 +1327,7 @@ async function deleteOwnMessage(msgId){
     if(Array.isArray(d.mentions)) archive.mentions = d.mentions;
     await setDoc(archiveRef, archive);
     await deleteDoc(liveRef);
+    setTimeout(()=>{ ghostAfter(el, 'اتحذفت'); if(el && el.parentNode) el.remove(); }, 460);
   } catch(e){
     console.error('delete failed', e);
     UI.toast('فشل الحذف', 'error');
@@ -1217,7 +1359,9 @@ async function handleSend(){
     };
     if(State.replyTo) payload.replyToId = State.replyTo.id;
     if(State.pendingMentions.length) payload.mentions = State.pendingMentions.slice();
-    await setDoc(doc(messagesCollection()), payload);
+    const newRef = doc(messagesCollection());
+    State.justSent.add(newRef.id);
+    await setDoc(newRef, payload);
     hideReplyBar();
     State.pendingMentions = [];
     const rect = els.sendBtn.getBoundingClientRect();
