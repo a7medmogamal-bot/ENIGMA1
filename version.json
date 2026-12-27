@@ -1,6 +1,6 @@
 {
-  "versionCode": 18,
-  "versionName": "1.18",
+  "versionCode": 19,
+  "versionName": "1.19",
   "apk": "https://github.com/a7medmogamal-bot/ENIGMA1/releases/latest/download/dexter.apk",
-  "notes": "إشعارات المحادثات الخاصة والجروبات، علامات القراءة، التحديث الذاتي، إصلاحات الواجهة والأداء."
+  "notes": "إشعارات: طلب إذن الإشعارات + شاشة تشخيص؛ سجل الرسائل قبل الانضمام مخفي."
 }
