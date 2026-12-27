@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "1.13",
+  "versionCode": 14,
+  "versionName": "1.14",
   "apk": "https://github.com/a7medmogamal-bot/ENIGMA1/releases/latest/download/dexter.apk",
-  "notes": "علامة المقروء، أيقونة الإشعارات رمادي، تحديث من جوه التطبيق"
+  "notes": "إصلاحات الدفعة: فتح محادثة شخص من غير جروب، قائمة الجروبات، فك التشفير المتكرر، الألوان والواجهات."
 }
