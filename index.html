@@ -1043,7 +1043,7 @@ import { getAuth, signInAnonymously, onAuthStateChanged, setPersistence, browser
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, arrayUnion,
   collection, query, orderBy, where, getDocs,
-  onSnapshot, serverTimestamp
+  onSnapshot, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -1731,6 +1731,8 @@ async function setActiveGroup(groupId, opts){
   subscribeToGroupMeta();
   subscribeToMessages();
   loadRoster();
+  // Opening the thread is what marks it read: one batch, then the list badge clears.
+  scheduleMarkThreadSeen(300);
 }
 
 function paintHeader(){
@@ -1867,7 +1869,7 @@ function subscribeToMessages(){
       State.dividerChecked = true;
       const firstUnread = snap.docs.find(d=>{
         const dd = d.data();
-        return dd.sender === 'admin' && !dd.seen;
+        return dd.senderUid !== State.user.uid && !(Array.isArray(dd.readBy) && dd.readBy.includes(State.user.uid)) && !dd.seen;
       });
       State.newDividerId = firstUnread ? firstUnread.id : null;
     }
@@ -1881,6 +1883,8 @@ function subscribeToMessages(){
           const already = Array.isArray(dd.readBy) && dd.readBy.includes(State.user.uid);
           if(!mineMsg && !already){
             updateDoc(doc(messagesCollection(), id), { readBy: arrayUnion(State.user.uid) }).catch(()=>{});
+            const chatOpen = document.getElementById('chat-screen').classList.contains('active');
+            if(chatOpen) scheduleMarkThreadSeen(200);
           }
         } catch(e){}
         if(State.renderedIds.has(id)) return;
@@ -2049,6 +2053,41 @@ async function markAsSeen(msgId){
   try {
     await updateDoc(doc(db,'groups',State.groupId,'members',State.user.uid,'messages',msgId), { seen: true, seenAt: serverTimestamp() });
   } catch(e){ console.warn('markAsSeen failed:', e.code); }
+}
+
+/* Everything in the open thread that is not mine gets marked read in one batch, so the
+   unread marker on the list clears the moment the thread is opened. Works for the private
+   thread (seen + readBy) and for the group thread (readBy, and seen on admin messages). */
+let _seenTimer = null;
+function scheduleMarkThreadSeen(delay){
+  if(_seenTimer) clearTimeout(_seenTimer);
+  _seenTimer = setTimeout(()=>{ _seenTimer = null; markThreadSeen(); }, delay == null ? 250 : delay);
+}
+
+async function markThreadSeen(){
+  if(!State.groupId || !State.user) return 0;
+  const isGroup = State.tab === 'group';
+  const ref = isGroup
+    ? collection(db,'groups',State.groupId,'messages')
+    : collection(db,'groups',State.groupId,'members',State.user.uid,'messages');
+  let snap;
+  try { snap = await getDocs(ref); } catch(e){ console.warn('markThreadSeen read', e.code); return 0; }
+  const batch = writeBatch(db);
+  let n = 0;
+  snap.docs.forEach(d=>{
+    const v = d.data();
+    if(v.senderUid === State.user.uid) return;
+    const readers = Array.isArray(v.readBy) ? v.readBy : [];
+    if(readers.includes(State.user.uid)) return;
+    const patch = { readBy: arrayUnion(State.user.uid) };
+    if(!isGroup || (v.sender === 'admin' && !v.seen)){ patch.seen = true; patch.seenAt = serverTimestamp(); }
+    batch.update(d.ref, patch);
+    n++;
+  });
+  if(!n) return 0;
+  try { await batch.commit(); } catch(e){ console.warn('markThreadSeen write', e.code); return 0; }
+  State.textCache.clear();
+  return n;
 }
 
 function updateEmptyState(){
@@ -2268,7 +2307,11 @@ async function conversationFor(m, tab){
       : collection(db,'groups',m.groupId,'members',State.user.uid,'messages');
     const snap = await getDocs(ref);
     const docs = snap.docs.map(d=>({ id: d.id, ...d.data() }));
-    conv.unread = docs.filter(d=>d.sender === 'admin' && !d.seen).length;
+    conv.unread = docs.filter(d=>{
+      if(d.senderUid === State.user.uid) return false;
+      const readers = Array.isArray(d.readBy) ? d.readBy : null;
+      return readers ? !readers.includes(State.user.uid) : !d.seen;
+    }).length;
     docs.sort((a,b)=>{
       const ta = a.sentAt && a.sentAt.toMillis ? a.sentAt.toMillis() : 0;
       const tb = b.sentAt && b.sentAt.toMillis ? b.sentAt.toMillis() : 0;
