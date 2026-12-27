@@ -523,6 +523,7 @@ html[data-theme="dark"] #login-screen{background:#000000!important}
 .chat-avatar{background:#F1F1F2!important;border:0!important;border-radius:50%!important;padding:2px!important;box-shadow:0 0 0 1px rgba(11,11,12,.12)!important;overflow:hidden!important}
 .chat-avatar img{width:100%!important;height:100%!important;border-radius:50%!important;object-fit:cover!important;filter:none!important}
 .dx-nav{max-width:820px!important;margin:0 auto!important;left:0!important;right:0!important;border-radius:14px 14px 0 0!important}
+.sheet-overlay,.modal-overlay{z-index:900!important}
 html,body{scrollbar-width:none!important}
 ::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}
 .messages-wrap{scrollbar-width:none!important}
@@ -2242,7 +2243,7 @@ function renderConversations(){
   const q = String(State.convQuery || '').trim().toLowerCase();
   const rows = (State.convs || []).filter(c=>{
     if(State.convFilter === 'unread' && !c.unread) return false;
-    if(State.convFilter === 'groups' && !c.groupId) return false;
+    if(State.convFilter === 'groups' && c.tab !== 'group') return false;
     if(q && !((c.name + ' ' + c.adminName + ' ' + c.lastText).toLowerCase().includes(q))) return false;
     return true;
   });
@@ -2530,7 +2531,7 @@ body.dx-offline-pad{padding-bottom:38px}
   nav.addEventListener('click', function(e){
     var b = e.target.closest('.dx-nav-item'); if(!b) return;
     var k = b.dataset.nav;
-    if(k === 'groups'){ var l = document.getElementById('list-groups-btn'); if(l) l.click(); }
+    if(k === 'groups'){ var cb = document.getElementById('chat-back'); if(cb) cb.click(); var gc = document.querySelector('.filter-chip[data-filter="groups"]'); if(gc) gc.click(); }
     if(k === 'chat'){ var cb = document.getElementById('chat-back'); if(cb) cb.click(); }
     nav.querySelectorAll('.dx-nav-item').forEach(function(x){ x.classList.toggle('active', x === b); });
   });
