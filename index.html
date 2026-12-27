@@ -1671,8 +1671,12 @@ async function loadRoster(){
 
 async function accountDeleted(uid){
   try {
-    const snap = await getDoc(doc(db, 'deletedAccounts', uid));
-    return snap.exists();
+    /* Never hold the launch on this read: a slow or offline device gets on with it. */
+    const snap = await Promise.race([
+      getDoc(doc(db, 'deletedAccounts', uid)),
+      new Promise(r=>setTimeout(()=>r(null), 3000))
+    ]);
+    return !!(snap && snap.exists && snap.exists());
   } catch(e){
     return false;
   }
