@@ -1055,7 +1055,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.2/fireba
 import { getAuth, signInAnonymously, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, arrayUnion,
-  collection, query, orderBy, where, getDocs,
+  collection, query, orderBy, where, getDocs, limit,
   onSnapshot, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 
@@ -1893,7 +1893,10 @@ function subscribeToMessages(){
   State.dividerChecked = false;
   State.newDividerId = null;
   const q = query(messagesCollection(), orderBy('sentAt','asc'));
+  let _notifyPrimed = false;
   State.unsubMessages = onSnapshot(q, snap=>{
+    const _firstSnap = !_notifyPrimed;
+    _notifyPrimed = true;
     if(!State.dividerChecked){
       State.dividerChecked = true;
       const firstUnread = snap.docs.find(d=>{
@@ -1921,7 +1924,7 @@ function subscribeToMessages(){
           const DN2 = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DexterNotify;
           const dd0 = change.doc.data();
           const fromAdmin = dd0.sender === 'admin';
-          if(DN2 && fromAdmin && document.visibilityState !== 'visible'){
+          if(DN2 && fromAdmin && !_firstSnap && document.visibilityState !== 'visible'){
             DN2.notifyMessage({ chatId: State.groupId, title: 'رسالة جديدة من ديكستر' });
           }
         }catch(e){}
@@ -2395,6 +2398,26 @@ function startNotifyWatchers(){
       });
     }, ()=>{});
     State.notifyUnsubs.push(un);
+    // Group messages notify the same way, from any group this person is in.
+    if(!m.accountOnly){
+      const gRef = collection(db,'groups',m.groupId,'messages');
+      const gName = m.groupName || 'جروب';
+      let gPrimed = false;
+      const unG = onSnapshot(query(gRef, orderBy('sentAt','desc'), limit(5)), snap=>{
+        if(!gPrimed){ gPrimed = true; return; }
+        snap.docChanges().forEach(ch=>{
+          if(ch.type !== 'added') return;
+          const d = ch.doc.data();
+          if(d.senderUid && d.senderUid === State.user.uid) return;
+          if(document.visibilityState === 'visible') return;
+          const openHere = document.getElementById('chat-screen') && document.getElementById('chat-screen').classList.contains('active')
+            && State.tab === 'group' && State.groupId === m.groupId;
+          if(openHere) return;
+          try{ DN.notifyMessage({ chatId: m.groupId, title: 'رسالة جديدة في ' + gName, body: '' }); } catch(_){}
+        });
+      }, ()=>{});
+      State.notifyUnsubs.push(unG);
+    }
   });
 }
 
@@ -2422,7 +2445,7 @@ async function loadConversations(){
   const unreadPrivate = allConvs.filter(c => c.tab === 'private').reduce((n,c) => n + (Number(c.unread) || 0), 0);
   const unreadGroups = allConvs.filter(c => c.tab === 'group').reduce((n,c) => n + (Number(c.unread) || 0), 0);
   if(typeof window.__dxBadges === 'function') window.__dxBadges(unreadPrivate, unreadGroups);
-  try { startNotifyWatchers(); } catch(_){}
+  try { startNotifyWatchers(); } catch(err){ console.error('notify watchers failed:', err && (err.stack || err.message || err)); }
   try{
     var DN = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DexterNotify;
     if(DN){ DN.start({}); DN.setUnread({ count: unreadPrivate + unreadGroups }); }
@@ -3536,6 +3559,9 @@ html body .send-btn,html body .composer-send{background:#F00000!important;color:
   #login-screen .glass-card{height:auto!important;max-height:none!important;flex:0 0 auto!important;overflow:visible!important}
   #login-screen::before{display:none!important}
   #login-screen{transform:scale(.88)!important;transform-origin:center center!important}
+  #chat-screen{display:flex!important;flex-direction:column!important}
+  #chat-screen .messages-wrap{flex:1 1 auto!important;min-height:0!important}
+  #chat-screen .composer{flex:0 0 auto!important;padding-bottom:6px!important}
   .logo-wrap{max-height:34vh;overflow:hidden}
   .modal{max-height:86vh!important}
 }
@@ -3601,6 +3627,9 @@ html body .send-btn,html body .composer-send{background:#F00000!important;color:
     return null;
   }
   var mo = new MutationObserver(function(records){
+    var added = 0;
+    records.forEach(function(rec){ [].forEach.call(rec.addedNodes, function(n){ if(n.classList && n.classList.contains('msg')) added++; }); });
+    if(added > 1) return; // a bulk render is not a send: no layout reads, no animation
     records.forEach(function(rec){
       [].forEach.call(rec.addedNodes, function(n){
         if(!n.classList || !n.classList.contains('msg') || !n.classList.contains('user')) return;
