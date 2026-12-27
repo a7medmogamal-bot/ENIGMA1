@@ -1,6 +1,6 @@
 {
-  "versionCode": 19,
-  "versionName": "1.19",
+  "versionCode": 20,
+  "versionName": "1.20",
   "apk": "https://github.com/a7medmogamal-bot/ENIGMA1/releases/latest/download/dexter.apk",
-  "notes": "إشعارات: طلب إذن الإشعارات + شاشة تشخيص؛ سجل الرسائل قبل الانضمام مخفي."
+  "notes": "شريط الجروبات: العدّاد بيتحسب من حالة القراءة، بيتحدّث لحظة وصول الرسالة، وبيتصفّر أول ما تفتح المحادثة؛ مش بيعدّ رسائل قبل الانضمام."
 }
