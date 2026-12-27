@@ -1652,18 +1652,50 @@ function showError(msg){
 }
 
 /* ============ GROUP SWITCHING ============ */
+function staleInvite(msg){
+  const e = new Error(msg || 'الكود مش موجود');
+  e.staleInvite = true;
+  return e;
+}
+
 async function keysFor(membership){
   const cached = State.keys.get(membership.groupId);
   if(cached) return cached;
-  const inviteSnap = await getDoc(doc(db, 'invites', membership.inviteId));
-  if(!inviteSnap.exists()) throw new Error('الكود مش موجود');
+  let inviteSnap;
+  try {
+    inviteSnap = await getDoc(doc(db, 'invites', membership.inviteId));
+  } catch(e){
+    throw staleInvite('تعذر قراءة الكود');
+  }
+  if(!inviteSnap.exists()) throw staleInvite('الكود مش موجود');
   const invite = inviteSnap.data();
-  const codeKey = await Crypto.deriveAesKey(membership.code, invite.codeSalt, invite.codeIterations || Crypto.CODE_ITERATIONS);
-  const groupKey = await Crypto.unwrapFromCode(invite.keyWrapGroupUser, invite.keyWrapGroupUserIv, codeKey);
-  const privateKey = await Crypto.unwrapFromCode(invite.keyWrapPrivateUser, invite.keyWrapPrivateUserIv, codeKey);
+  let groupKey, privateKey;
+  try {
+    const codeKey = await Crypto.deriveAesKey(membership.code, invite.codeSalt, invite.codeIterations || Crypto.CODE_ITERATIONS);
+    groupKey = await Crypto.unwrapFromCode(invite.keyWrapGroupUser, invite.keyWrapGroupUserIv, codeKey);
+    privateKey = await Crypto.unwrapFromCode(invite.keyWrapPrivateUser, invite.keyWrapPrivateUserIv, codeKey);
+  } catch(e){
+    throw staleInvite('الكود مش بيفتح المحادثة');
+  }
   const entry = { groupKey, privateKey };
   State.keys.set(membership.groupId, entry);
   return entry;
+}
+
+/* The saved code no longer opens this chat (code deleted, group remade, or a session
+   carried over from an older build). Drop that one membership and put the person back
+   on the code screen instead of leaving them in a chat that cannot decrypt anything. */
+function forgetMembership(groupId){
+  State.memberships = State.memberships.filter(m => m.groupId !== groupId);
+  State.keys.delete(groupId);
+  saveSession();
+  if(State.groupId === groupId) State.groupId = null;
+  const next = State.memberships.find(m => m.groupId);
+  if(next){ setActiveGroup(next.groupId, { stay: true }); return; }
+  State.account = State.account || null;
+  showConversations();
+  showLogin(false);
+  showError('المحادثة القديمة مش بتفتح بالكود المحفوظ. ادخل كود جديد.');
 }
 
 async function setActiveGroup(groupId, opts){
@@ -1678,6 +1710,7 @@ async function setActiveGroup(groupId, opts){
     await keysFor(membership);
   } catch(e){
     console.error('key load failed', e);
+    if(e && e.staleInvite){ UI.toast('الكود القديم مش بيفتح المحادثة. محتاج كود جديد', 'error'); forgetMembership(groupId); return; }
     UI.toast('تعذر فتح مفاتيح الجروب', 'error');
   }
   let group = { name: membership.groupName || 'الجروب' };
@@ -1778,7 +1811,12 @@ async function restoreSession(){
         if(memberSnap.exists() && memberSnap.data().codeId === m.inviteId) alive.push(m);
       } catch(_){}
     }
-    if(alive.length === 0){ clearSession(); return false; }
+    if(alive.length === 0){
+      clearSession();
+      showLogin(false);
+      showError('المحادثة القديمة مش بتفتح بالكود المحفوظ. ادخل كود جديد.');
+      return false;
+    }
     State.memberships = alive;
     saveSession();
     await setActiveGroup(alive[0].groupId, { stay: true });
@@ -1787,6 +1825,8 @@ async function restoreSession(){
   } catch(e){
     console.error('restore failed', e);
     clearSession();
+    showLogin(false);
+    showError('المحادثة القديمة مش بتفتح بالكود المحفوظ. ادخل كود جديد.');
     return false;
   } finally {
     UI.hideLoader();
