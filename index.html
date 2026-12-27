@@ -1412,7 +1412,8 @@ function saveSession(){
     localStorage.setItem('enigma_session_v2', JSON.stringify({
       uid: State.user.uid,
       deviceId: State.deviceId,
-      memberships: State.memberships
+      memberships: State.memberships,
+      account: State.account || null
     }));
   } catch(e){}
 }
@@ -1449,8 +1450,7 @@ async function joinWithCode(code, user, deviceId){
   catch(e){ throw new Error('الكود غير صالح'); }
   if(!inviteSnap.exists()) throw new Error('الكود غير صالح');
   const invite = inviteSnap.data();
-  const groupId = invite.groupId;
-  if(!groupId) throw new Error('الكود غير صالح');
+  const groupId = invite.groupId || '';
 
   const expiresAt = invite.expiresAt?.toMillis ? invite.expiresAt.toMillis() : 0;
   if(expiresAt && Date.now() > expiresAt) throw new Error('انتهت صلاحية الكود');
@@ -1469,6 +1469,7 @@ async function joinWithCode(code, user, deviceId){
     if(!mine) throw new Error('الكود مستخدم بالفعل على جهاز آخر');
   }
 
+  if(groupId){
   const memberRef = doc(db, 'groups', groupId, 'members', user.uid);
   let joined = false;
   try {
@@ -1488,24 +1489,27 @@ async function joinWithCode(code, user, deviceId){
     } catch(_){}
     if(!joined) throw new Error('تعذر الانضمام للجروب');
   }
+  }
 
-  if(!invite.keyWrapGroupUser || !invite.codeSalt || !invite.keyWrapPrivateUser){
+  if(!invite.codeSalt || !invite.keyWrapPrivateUser || (groupId && !invite.keyWrapGroupUser)){
     throw new Error('هذا الكود من نسخة قديمة، اطلب كود جديد');
   }
   let groupKey, privateKey;
   try {
     const codeKey = await Crypto.deriveAesKey(code, invite.codeSalt, invite.codeIterations || Crypto.CODE_ITERATIONS);
-    groupKey = await Crypto.unwrapFromCode(invite.keyWrapGroupUser, invite.keyWrapGroupUserIv, codeKey);
+    groupKey = groupId ? await Crypto.unwrapFromCode(invite.keyWrapGroupUser, invite.keyWrapGroupUserIv, codeKey) : null;
     privateKey = await Crypto.unwrapFromCode(invite.keyWrapPrivateUser, invite.keyWrapPrivateUserIv, codeKey);
   } catch(e){
     throw new Error('تعذر فتح المحادثة بهذا الكود');
   }
 
   let group = { name: 'الجروب' };
-  try {
-    const groupSnap = await getDoc(doc(db, 'groups', groupId));
-    if(groupSnap.exists()) group = groupSnap.data();
-  } catch(_){}
+  if(groupId){
+    try {
+      const groupSnap = await getDoc(doc(db, 'groups', groupId));
+      if(groupSnap.exists()) group = groupSnap.data();
+    } catch(_){}
+  }
 
   return { inviteId, groupId, invite, group, groupKey, privateKey };
 }
@@ -1535,17 +1539,21 @@ async function handleLogin(){
     const user = await ensureAnonymousAuth();
     State.user = user;
     State.deviceId = getDeviceId();
+    if(await accountDeleted(user.uid)){ await forceOut(); return; }
     const joined = await joinWithCode(code, user, State.deviceId);
+    const _accountOnly = !joined.groupId;
 
-    State.keys.set(joined.groupId, { groupKey: joined.groupKey, privateKey: joined.privateKey });
-    upsertMembership({
-      groupId: joined.groupId,
-      inviteId: joined.inviteId,
-      code,
-      groupName: joined.group.name || 'الجروب',
-      displayName: joined.invite.displayName || '',
-      avatar: joined.invite.avatar || '0'
-    });
+    if(!_accountOnly){
+      State.keys.set(joined.groupId, { groupKey: joined.groupKey, privateKey: joined.privateKey });
+      upsertMembership({
+        groupId: joined.groupId,
+        inviteId: joined.inviteId,
+        code,
+        groupName: joined.group.name || 'الجروب',
+        displayName: joined.invite.displayName || '',
+        avatar: joined.invite.avatar || '0'
+      });
+    }
 
     // The account row is the identity the admin lists and picks from.
     try {
@@ -1559,6 +1567,13 @@ async function handleLogin(){
 
     State.addingCode = false;
     els.groupsSheet.classList.remove('show');
+    if(_accountOnly){
+      State.account = { uid: user.uid, displayName: joined.invite.displayName || '', avatar: String(joined.invite.avatar || '0') };
+      saveSession();
+      showConversations();
+      UI.toast('الحساب جاهز. ضيف كود جروب عشان تبدأ', 'success');
+      return;
+    }
     await setActiveGroup(joined.groupId, { stay: true });
     showConversations();
     UI.toast('تم الاتصال بنجاح', 'success');
@@ -1649,16 +1664,46 @@ async function loadRoster(){
   } catch(e){ State.roster = []; }
 }
 
+async function accountDeleted(uid){
+  try {
+    const snap = await getDoc(doc(db, 'deletedAccounts', uid));
+    return snap.exists();
+  } catch(e){
+    return false;
+  }
+}
+
+async function forceOut(){
+  clearSession();
+  try { await signOut(auth); } catch(e){}
+  showLogin(false);
+  showError('الحساب ده اتحذف. مفيش دخول تاني بالكود القديم.');
+}
+
 /* ============ RESTORE ============ */
 async function restoreSession(){
   const session = loadSession();
-  if(!session || !session.memberships || session.memberships.length === 0) return false;
+  if(!session) return false;
+  if((!session.memberships || session.memberships.length === 0) && session.account){
+    try {
+      const user = await ensureAnonymousAuth();
+      State.user = user;
+      State.deviceId = getDeviceId();
+      if(session.uid !== user.uid || session.deviceId !== State.deviceId){ clearSession(); return false; }
+      if(await accountDeleted(user.uid)){ await forceOut(); return true; }
+      State.account = session.account;
+      showConversations();
+      return true;
+    } catch(e){ clearSession(); return false; }
+  }
+  if(!session.memberships || session.memberships.length === 0) return false;
   try {
     UI.showLoader('جاري استعادة الجلسة');
     const user = await ensureAnonymousAuth();
     State.user = user;
     State.deviceId = getDeviceId();
     if(session.uid !== user.uid || session.deviceId !== State.deviceId){ clearSession(); return false; }
+    if(await accountDeleted(user.uid)){ await forceOut(); return true; }
 
     State.memberships = session.memberships.filter(m=>m.groupId && m.inviteId && m.code);
     if(State.memberships.length === 0){ clearSession(); return false; }
