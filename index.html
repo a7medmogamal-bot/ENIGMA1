@@ -2307,6 +2307,7 @@ function showGroupsPage(){
   showConversations();
 }
 if(els.listGroupsBtn) els.listGroupsBtn.addEventListener('click', showGroupsPage);
+document.addEventListener('dexter:open-groups', ()=>{ renderGroupsSheet(); els.groupsSheet.classList.add('show'); });
 if(els.chatBack) els.chatBack.addEventListener('click', showConversations);
 
 /* ============ GROUPS SHEET ============ */
@@ -2531,7 +2532,7 @@ body.dx-offline-pad{padding-bottom:38px}
   nav.addEventListener('click', function(e){
     var b = e.target.closest('.dx-nav-item'); if(!b) return;
     var k = b.dataset.nav;
-    if(k === 'groups'){ var cb = document.getElementById('chat-back'); if(cb) cb.click(); var gc = document.querySelector('.filter-chip[data-filter="groups"]'); if(gc) gc.click(); }
+    if(k === 'groups'){ document.dispatchEvent(new CustomEvent('dexter:open-groups')); }
     if(k === 'chat'){ var cb = document.getElementById('chat-back'); if(cb) cb.click(); }
     nav.querySelectorAll('.dx-nav-item').forEach(function(x){ x.classList.toggle('active', x === b); });
   });
