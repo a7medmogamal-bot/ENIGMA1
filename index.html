@@ -2369,10 +2369,6 @@ async function conversationFor(m, tab){
 
 /* Background watchers: one per membership, so a private message from the admin notifies
    exactly like a group message, even when no thread is open. The open thread keeps its own path. */
-function stopNotifyWatchers(){
-  (State.notifyUnsubs || []).forEach(u=>{ try{ u(); }catch(_){} });
-  State.notifyUnsubs = [];
-}
 State.notifyMarks = State.notifyMarks || {};
 State.notifyStarted = State.notifyStarted || {};
 
