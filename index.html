@@ -1921,12 +1921,7 @@ function subscribeToMessages(){
         } catch(e){}
         if(State.renderedIds.has(id)) return;
         try{
-          const DN2 = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DexterNotify;
-          const dd0 = change.doc.data();
-          const fromAdmin = dd0.sender === 'admin';
-          if(DN2 && fromAdmin && !_firstSnap && document.visibilityState !== 'visible'){
-            DN2.notifyMessage({ chatId: State.groupId, title: 'رسالة جديدة من ديكستر' });
-          }
+          // Notifications are owned by watchCollection now; notifying here as well produced two per message.
         }catch(e){}
         State.renderedIds.add(id);
         State.renderQueue = (State.renderQueue || Promise.resolve()).then(()=>renderMessage(change.doc.id, data, true));
