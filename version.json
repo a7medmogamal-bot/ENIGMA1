@@ -1,6 +1,6 @@
 {
-  "versionCode": 21,
-  "versionName": "1.21",
+  "versionCode": 22,
+  "versionName": "1.22",
   "apk": "https://github.com/a7medmogamal-bot/ENIGMA1/releases/latest/download/dexter.apk",
-  "notes": "إصلاح: الحساب اللي اتحذف مش بيمنع كود جديد؛ الكود الجديد بيفتح حساب جديد والقديم مرفوض."
+  "notes": "الحساب الجديد مش بيتحط جوه جروب؛ الجروب بيظهر بس لما صاحب الحساب يدخل كود جروب."
 }
