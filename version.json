@@ -1,6 +1,6 @@
 {
-  "versionCode": 20,
-  "versionName": "1.20",
+  "versionCode": 19,
+  "versionName": "1.19",
   "apk": "https://github.com/a7medmogamal-bot/ENIGMA1/releases/latest/download/dexter.apk",
-  "notes": "شريط الجروبات: العدّاد بيتحسب من حالة القراءة، بيتحدّث لحظة وصول الرسالة، وبيتصفّر أول ما تفتح المحادثة؛ مش بيعدّ رسائل قبل الانضمام."
+  "notes": "إصلاح: الحساب اللي اتحذف مش بيمنع كود جديد؛ الكود الجديد بيفتح حساب جديد والقديم مرفوض."
 }
