@@ -950,7 +950,7 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
 </style>
 <script>document.documentElement.setAttribute('data-theme','dark');</script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<script>window.__DX_VERSION = 27;</script>
+<script>window.__DX_VERSION = 28;</script>
 <style id="dx-av-picker-css">
 .dx-my-av{width:42px;height:42px;flex:0 0 42px;border-radius:50%;padding:0;border:1px solid rgba(255,255,255,.14);
   background:#15181A;display:grid;place-items:center;overflow:hidden;cursor:pointer}
@@ -2098,6 +2098,22 @@ async function ensureAnonymousAuth(){
 }
 
 /* ============ JOIN ============ */
+/* ============ SAYING WHAT ACTUALLY WENT WRONG ============
+   A refused read is not a missing code, and a stale ruleset is not the person's mistake. Each
+   failure keeps its own sentence so nobody is told their code is invalid when the real problem
+   is the rules on the server, and nobody is told to check their connection when the server
+   refused them. */
+function dxFailureMessage(code){
+  const c = String(code || '');
+  if(c === 'permission-denied')
+    return 'القواعد على Firebase لسه قديمة، لازم تعمل Publish من جديد. الكود بتاعك زي ما هو، مش هو المشكلة.';
+  if(c === 'unauthenticated')
+    return 'الجلسة انتهت. اقفل التطبيق و افتحه تاني.';
+  if(c === 'unavailable' || c === 'deadline-exceeded' || c === 'network-request-failed' || c === 'internal')
+    return 'مش قادر أوصل للسيرفر — اتأكد من النت و جرّب تاني.';
+  return 'حصلت مشكلة في القراءة (' + (c || 'unknown') + '). جرّب تاني.';
+}
+
 async function joinWithCode(code, user, deviceId){
   /* Timing trace: every step logs its offset from the tap, so a slow path names itself
      in the console instead of turning into a mystery 16 seconds. */
@@ -2113,11 +2129,14 @@ async function joinWithCode(code, user, deviceId){
   let inviteId = await Crypto.inviteIdFor(code);
   trace('code id derived');
 
+  /* A failed read comes back as its own thing, carrying the Firestore code, so a refusal can
+     never be mistaken for "there is no such code". */
   const readInvite = (id) => wait(
     getDoc(doc(db, 'invites', id)).then(sn=>{ trace('invite read'); return sn; },
-                                        e=>{ trace('invite error ' + (e && e.code)); return 'ERR'; }),
+                                        e=>{ trace('invite error ' + (e && e.code)); return { __err: (e && e.code) || 'unknown' }; }),
     8000, null);
-  const found = (sn)=>!!(sn && sn !== 'ERR' && sn.exists && sn.exists());
+  const isErr = (sn)=>!!(sn && sn.__err);
+  const found = (sn)=>!!(sn && !sn.__err && sn.exists && sn.exists());
 
   let inviteSnap = await readInvite(inviteId);
   if(!found(inviteSnap)){
@@ -2126,10 +2145,10 @@ async function joinWithCode(code, user, deviceId){
       trace('trying the old code id');
       const legacySnap = await readInvite(legacyId);
       if(found(legacySnap)){ inviteId = legacyId; inviteSnap = legacySnap; }
-      else if(inviteSnap !== 'ERR') inviteSnap = legacySnap;
+      else if(!isErr(inviteSnap)) inviteSnap = legacySnap;
     }
   }
-  if(inviteSnap === 'ERR') throw new Error('الكود غير صالح');
+  if(isErr(inviteSnap)) throw new Error(dxFailureMessage(inviteSnap.__err));
 
   const exists = found(inviteSnap);
   if(!exists){
@@ -2473,11 +2492,15 @@ async function keysFor(membership){
   try {
     inviteSnap = await getDoc(doc(db, 'invites', membership.inviteId));
   } catch(e){
-    /* Offline, or the read failed. That says nothing about the code, so nothing is forgotten:
-       the membership and the saved code stay exactly where they are. */
-    const err = new Error('محتاج نت عشان نفتح المحادثة');
-    err.networkFailure = true;
-    err.code = (e && e.code) || '';
+    /* The read failed. That says nothing about the code, so nothing is forgotten: the
+       membership and the saved code stay exactly where they are. The sentence says which
+       failure it was, because a refusal and a dead connection are different problems. */
+    const code = (e && e.code) || 'unknown';
+    const err = new Error(dxFailureMessage(code));
+    err.readCode = code;
+    err.rulesDenied = (code === 'permission-denied');
+    err.networkFailure = !err.rulesDenied;
+    err.code = code;
     throw err;
   }
   if(!inviteSnap.exists()) throw staleInvite('الكود مش موجود');
@@ -2537,6 +2560,11 @@ async function setActiveGroup(groupId, opts){
       /* The invite really is gone. Keep everything anyway: nothing in this app deletes his
          access because a request came back empty. He decides. */
       UI.toast('الكود المحفوظ مش موجود عند الأدمن. مش هنمسح حاجة، تقدر تدخل كود جديد.', 'error');
+      return;
+    }
+    if(e && e.rulesDenied){
+      /* Not his code and not his network: the server refused the read. */
+      UI.toast(dxFailureMessage('permission-denied'), 'error', 7000);
       return;
     }
     /* Keys could not be loaded: do not open a thread that cannot decrypt or send. */
@@ -5279,6 +5307,34 @@ html body .send-btn,html body .composer-send{background:#F00000!important;color:
   .modal{max-height:86vh!important}
 }
 .modal-overlay,.sheet-overlay{background:rgba(8,9,13,.985)!important;backdrop-filter:blur(18px)!important;-webkit-backdrop-filter:blur(18px)!important}
+
+/* ============ LOGIN ON A SHORT SCREEN ============
+   At 360x600 the card ran from y=400 to y=664: the art block pushes the title down by 48vh, so
+   on a short phone the login button ended up outside the viewport with no way to reach it. The
+   screen now fits on short heights and scrolls as a last resort, so the button is always
+   reachable. */
+#login-screen{
+  overflow-y:auto!important;
+  overflow-x:hidden!important;
+  justify-content:flex-start!important;
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior:contain;
+  padding-bottom:calc(24px + env(safe-area-inset-bottom))!important;
+}
+#login-screen > *:first-child{margin-top:auto!important}
+#login-screen > *:last-child{margin-bottom:auto!important}
+@media (max-height:760px){
+  #login-screen{gap:18px!important}
+  #login-screen::before{height:30%!important}
+  #login-screen .brand-title{margin-top:calc(30vh + 4px)!important}
+}
+@media (max-height:640px){
+  #login-screen{gap:12px!important}
+  #login-screen::before{height:18%!important}
+  #login-screen .brand-title{margin-top:calc(18vh + 2px)!important}
+  #login-screen .glass-card{padding:16px 16px 18px!important}
+  #login-screen .field-hint{font-size:11.5px!important;line-height:1.55!important}
+}
 </style>
 <script id="dx-chat-js">
 (function(){
