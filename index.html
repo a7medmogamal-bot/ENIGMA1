@@ -2312,13 +2312,13 @@ async function publishAccountKey(){
 
 /* What the admin has recorded about this account: where the private thread lives, and which
    groups the person is in. Both are read from the account row, which the person may read. */
-async function syncAccountPointers(){
+/* Applies one accounts/{uid} document to what this device knows: the private thread's host,
+   which groups the person is in, and nothing else. Called once at start and again on every
+   live change, so the same code decides the rows and the lock in both cases. */
+async function applyAccountPointers(acc){
+  const out = { added: [], removed: false };
+  if(!acc) return out;
   try {
-    const user = auth.currentUser;
-    if(!user) return;
-    const snap = await getDoc(doc(db, 'accounts', user.uid));
-    if(!snap.exists()) return;
-    const acc = snap.data() || {};
     if(acc.privateGroupId && State.account && !State.account.adminGroupId){
       State.account.adminGroupId = acc.privateGroupId;
       persistSession();
@@ -2338,16 +2338,65 @@ async function syncAccountPointers(){
       return false;
     });
     let added = State.memberships.length !== before;
+    out.removed = State.memberships.length < before;
     for(const gid of ids){
       if(!gid) continue;
       if((State.memberships || []).some(m=>m.groupId === gid)) continue;
       const host = State.account && State.account.adminGroupId;
       if(host && gid === host) continue;   /* the private thread is not a membership */
       State.memberships.push({ groupId: gid, inviteId: '', code: '', joinedAt: Date.now(), groupName: '', noCode: true });
+      out.added.push(gid);
       added = true;
     }
     if(added) persistSession();
   } catch(e){ /* offline: the next open tries again */ }
+  return out;
+}
+
+async function syncAccountPointers(){
+  try {
+    const user = auth.currentUser;
+    if(!user) return { added: [], removed: false };
+    const snap = await getDoc(doc(db, 'accounts', user.uid));
+    if(!snap.exists()) return { added: [], removed: false };
+    const res = await applyAccountPointers(snap.data() || {});
+    /* Start watching the same document: a group the admin adds (or removes) while the app is
+       open used to be invisible until the app was closed and opened again. */
+    watchAccountPointers(user.uid);
+    return res;
+  } catch(e){ /* offline: the next open tries again */ return { added: [], removed: false }; }
+}
+
+/* One listener on this person's account row. groupIds is the only thing the admin changes
+   about a person's groups, so this is the whole of "you were added" and "you were removed". */
+function watchAccountPointers(uid){
+  if(!uid) return;
+  if(State.unsubAccount && State.accountWatched === uid) return;
+  if(State.unsubAccount){ try { State.unsubAccount(); } catch(_){} State.unsubAccount = null; }
+  State.accountWatched = uid;
+  try {
+    State.unsubAccount = onSnapshot(doc(db,'accounts',uid), snap=>{
+      if(!snap.exists()) return;
+      onAccountPointersChanged(snap.data() || {}).catch(e=>console.warn('account sync', e && e.code));
+    }, err=>{ console.warn('account listener', err && err.code); });
+  } catch(e){ console.warn('account listener start', e && e.code); }
+}
+
+async function onAccountPointersChanged(acc){
+  const res = await applyAccountPointers(acc);
+  if(!res.added.length && !res.removed) return;
+  /* A new group needs its key before it can be opened or written to: fetch the wrap now,
+     from the same live refresh, instead of waiting for a relaunch. */
+  for(const gid of res.added){
+    const m = membershipFor(gid);
+    if(!m) continue;
+    try { await keysFor(m); } catch(e){ console.warn('key for new group', e && e.code); }
+    try { await loadEpochKeys(gid); } catch(_){}
+  }
+  try { await refreshPendingFlags(); } catch(_){}
+  try { renderPendingNote(); } catch(_){}
+  try { renderConversations(); } catch(_){}
+  try { await loadConversations(); } catch(_){}
 }
 
 function upsertMembership(entry){
@@ -2863,6 +2912,7 @@ async function accountDeleted(uid, invite){
 }
 
 async function forceOut(){
+  try { if(State.unsubAccount){ State.unsubAccount(); State.unsubAccount = null; State.accountWatched = null; } } catch(_){}
   clearSession();
   try { stopNotifyWatchers(); State.notifyMarks = {}; } catch(_){}
   try { await signOut(auth); } catch(e){}
@@ -3946,6 +3996,27 @@ document.addEventListener('visibilitychange', function(){
   try { startNotifyWatchers(); } catch(err){ console.error('notify watchers:', err && (err.message || err)); }
 });
 
+/* Coming back to the app: a backgrounded app can miss a snapshot, and the admin may have added
+   a group while the phone was in a pocket. One read plus one key check on the way in. */
+document.addEventListener('visibilitychange', async function(){
+  if(document.visibilityState !== 'visible' || !State.user) return;
+  try {
+    const res = await syncAccountPointers();
+    if(res && res.added && res.added.length){
+      for(const gid of res.added){
+        const m = membershipFor(gid);
+        if(!m) continue;
+        try { await keysFor(m); } catch(_){}
+        try { await loadEpochKeys(gid); } catch(_){}
+      }
+    }
+    await refreshPendingFlags();
+    renderPendingNote();
+    renderConversations();
+    if(res && (res.added.length || res.removed)) await loadConversations();
+  } catch(_){}
+});
+
 
 /* The badge is computed from the conversation list, so it can never drift from what is shown,
    and it is refreshed by the same snapshot that delivers a message rather than on navigation. */
@@ -4155,7 +4226,10 @@ function renderConversations(){
   /* The person's own avatar and the locked group icon follow the data, wherever it is drawn. */
   try { renderMyAvatar(); } catch(_){}
   try {
-    const _noGroups = !(State.convs || []).some(c => c.tab === 'group');
+    /* Zero groups on the account means locked. Derived from the membership list itself, which
+       the live account listener keeps current, so it flips the moment he adds or removes one -
+       not from the drawn rows, which can lag behind a key that has not arrived yet. */
+    const _noGroups = !(State.memberships || []).some(m => m && m.groupId);
     if(typeof window.__dxNavLock === 'function') window.__dxNavLock(_noGroups);
   } catch(_){}
   const q = String(State.convQuery || '').trim().toLowerCase();
