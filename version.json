@@ -1,6 +1,6 @@
 {
-  "versionCode": 24,
-  "versionName": "1.24",
+  "versionCode": 25,
+  "versionName": "1.25",
   "apk": "https://github.com/a7medmogamal-bot/ENIGMA1/releases/latest/download/dexter.apk",
-  "notes": "التشفير اتحصّن من جديد، الكود مش بيتخزن صريح على الجهاز، الصور العشرين رجعت، و التنقل بقى أسرع."
+  "notes": "مفتاح الجروب بقى بيتغير كل ما حد يدخل أو يخرج — اللي داخل جديد مش هيقرا اللي قبله، و اللي خرج مش هيقرا اللي بعده."
 }

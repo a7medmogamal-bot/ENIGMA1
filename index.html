@@ -950,7 +950,7 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
 </style>
 <script>document.documentElement.setAttribute('data-theme','dark');</script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<script>window.__DX_VERSION = 24;</script>
+<script>window.__DX_VERSION = 25;</script>
 <style id="dx-av-picker-css">
 .dx-my-av{width:42px;height:42px;flex:0 0 42px;border-radius:50%;padding:0;border:1px solid rgba(255,255,255,.14);
   background:#15181A;display:grid;place-items:center;overflow:hidden;cursor:pointer}
@@ -1407,6 +1407,26 @@ const Crypto = (() => {
     return crypto.subtle.importKey('pkcs8', unb64(pkcs8B64), { name:'RSA-OAEP', hash:'SHA-256' }, false, ['unwrapKey','decrypt']);
   }
 
+  /* ---- member identity ----
+     A member needs a key of their own so the admin can hand them a group key without
+     knowing their code: the epoch key is wrapped to this public key, and the private
+     half is wrapped with the key that comes from the member's own code. The private
+     half is never stored in clear, here or on the server. */
+  async function wrapBytes(bytes, aesKey){
+    const iv = randomBytes(12);
+    const ct = await crypto.subtle.encrypt({ name:'AES-GCM', iv, tagLength:128 }, aesKey, bytes);
+    return { wrap: b64(ct), iv: b64(iv) };
+  }
+  async function unwrapBytes(wrapB64, ivB64, aesKey){
+    return crypto.subtle.decrypt({ name:'AES-GCM', iv: unb64(ivB64), tagLength:128 }, aesKey, unb64(wrapB64));
+  }
+  async function wrapKeyForMember(chatKey, memberPublicKeySpki){
+    return wrapForAdmin(chatKey, await importAdminPublicKey(memberPublicKeySpki));
+  }
+  async function unwrapKeyFromMember(wrappedB64, memberPrivateKey){
+    return unwrapFromAdmin(wrappedB64, memberPrivateKey);
+  }
+
   return {
     PASS_ITERATIONS, CODE_ITERATIONS, CODE_LEN, CODE_ALPHABET, INVITE_ID_ITERATIONS, INVITE_ID_SALT,
     ADMIN_PASS_ITERATIONS, RECOVERY_ITERATIONS,
@@ -1415,7 +1435,8 @@ const Crypto = (() => {
     unlockPrivateKeyV3, unlockPrivateKeyWithRecovery, importPrivateKey,
     generateAdminKeypair, importAdminPublicKey, protectPrivateKey, unlockPrivateKey,
     generateChatKey, wrapForAdmin, unwrapFromAdmin, wrapForCode, unwrapFromCode,
-    encryptText, decryptText
+    encryptText, decryptText,
+    wrapBytes, unwrapBytes, wrapKeyForMember, unwrapKeyFromMember
   };
 })();
 /* ==CRYPTO-END== */
@@ -2164,14 +2185,23 @@ async function joinWithCode(code, user, deviceId){
   if(!invite.codeSalt || !invite.keyWrapPrivateUser || (groupId && !invite.keyWrapGroupUser)){
     throw new Error('هذا الكود من نسخة قديمة، اطلب كود جديد');
   }
-  let groupKey, privateKey;
+  let groupKey, privateKey, codeKey;
   try {
-    const codeKey = await Crypto.deriveAesKey(code, invite.codeSalt, invite.codeIterations || Crypto.CODE_ITERATIONS);
+    codeKey = await Crypto.deriveAesKey(code, invite.codeSalt, invite.codeIterations || Crypto.CODE_ITERATIONS);
     groupKey = groupId ? await Crypto.unwrapFromCode(invite.keyWrapGroupUser, invite.keyWrapGroupUserIv, codeKey) : null;
     privateKey = await Crypto.unwrapFromCode(invite.keyWrapPrivateUser, invite.keyWrapPrivateUserIv, codeKey);
   } catch(e){
     throw new Error('تعذر فتح المحادثة بهذا الكود');
   }
+
+  /* The member's own key. It exists so the admin can hand this member a group key later
+     without ever seeing their code. The private half is stored only wrapped with the key
+     that comes from the code; the public half is stored in clear, where the admin reads it.
+     A failure here must not block the join: the app tries again the next time it opens. */
+  let identity = null;
+  try {
+    identity = await ensureIdentity(inviteId, groupId, codeKey, invite);
+  } catch(_){}
 
   let group = { name: 'الجروب' };
   if(groupId){
@@ -2181,7 +2211,35 @@ async function joinWithCode(code, user, deviceId){
     } catch(_){}
   }
 
-  return { inviteId, groupId, invite, group, groupKey, privateKey };
+  return { inviteId, groupId, invite, group, groupKey, privateKey, identity };
+}
+
+/* Make the member's keypair once, then reuse it. If the invite already carries one it is
+   this member's, because the code is the only thing that can open it. */
+async function ensureIdentity(inviteId, groupId, codeKey, invite){
+  const user = auth.currentUser;
+  if(!user || !codeKey) return null;
+  const keyAlg = { name:'RSA-OAEP', hash:'SHA-256' };
+  if(invite && invite.memberPublicKeySpki && invite.memberKeyWrapUser && invite.memberKeyWrapUserIv){
+    const pkcs8 = await Crypto.unwrapBytes(invite.memberKeyWrapUser, invite.memberKeyWrapUserIv, codeKey);
+    const privateKey = await crypto.subtle.importKey('pkcs8', pkcs8, keyAlg, false, ['unwrapKey','decrypt']);
+    return { publicKeySpki: invite.memberPublicKeySpki, privateKey };
+  }
+  const pair = await Crypto.generateAdminKeypair();
+  const wrapped = await Crypto.wrapBytes(Crypto.unb64(pair.privateKeyPkcs8), codeKey);
+  const fields = {
+    memberPublicKeySpki: pair.publicKeySpki,
+    memberKeyWrapUser: wrapped.wrap,
+    memberKeyWrapUserIv: wrapped.iv
+  };
+  // the invite copy is what a reinstall on the same code finds; the member copy is what the
+  // admin reads when it rotates a key
+  try { await updateDoc(doc(db, 'invites', inviteId), fields); } catch(_){}
+  if(groupId){
+    try { await updateDoc(doc(db, 'groups', groupId, 'members', user.uid), { memberPublicKeySpki: pair.publicKeySpki }); } catch(_){}
+  }
+  const privateKey = await crypto.subtle.importKey('pkcs8', Crypto.unb64(pair.privateKeyPkcs8), keyAlg, false, ['unwrapKey','decrypt']);
+  return { publicKeySpki: pair.publicKeySpki, privateKey };
 }
 
 function upsertMembership(entry){
@@ -2213,7 +2271,8 @@ async function handleLogin(){
     const _accountOnly = !joined.groupId;
 
     if(!_accountOnly){
-      State.keys.set(joined.groupId, { groupKey: joined.groupKey, privateKey: joined.privateKey });
+      State.keys.set(joined.groupId, { groupKey: joined.groupKey, privateKey: joined.privateKey, identity: joined.identity });
+      loadEpochKeys(joined.groupId).catch(()=>{});
       upsertMembership({
         groupId: joined.groupId,
         inviteId: joined.inviteId,
@@ -2336,9 +2395,9 @@ async function keysFor(membership){
   }
   if(!inviteSnap.exists()) throw staleInvite('الكود مش موجود');
   const invite = inviteSnap.data();
-  let groupKey = null, privateKey;
+  let groupKey = null, privateKey, codeKey;
   try {
-    const codeKey = await Crypto.deriveAesKey(membership.code, invite.codeSalt, invite.codeIterations || Crypto.CODE_ITERATIONS);
+    codeKey = await Crypto.deriveAesKey(membership.code, invite.codeSalt, invite.codeIterations || Crypto.CODE_ITERATIONS);
     if(invite.keyWrapGroupUser && invite.keyWrapGroupUserIv){
       groupKey = await Crypto.unwrapFromCode(invite.keyWrapGroupUser, invite.keyWrapGroupUserIv, codeKey);
     }
@@ -2346,8 +2405,11 @@ async function keysFor(membership){
   } catch(e){
     throw staleInvite('الكود مش بيفتح المحادثة');
   }
-  const entry = { groupKey, privateKey };
+  let identity = null;
+  try { identity = await ensureIdentity(membership.inviteId, membership.groupId, codeKey, invite); } catch(_){}
+  const entry = { groupKey, privateKey, identity };
   State.keys.set(membership.groupId, entry);
+  loadEpochKeys(membership.groupId).catch(()=>{});
   return entry;
 }
 
@@ -2663,10 +2725,63 @@ function subscribeToMessages(){
   }, (err)=>{ console.error('messages snapshot error:', err); });
 }
 
-function messageKey(){
+/* A group key that changes leaves one key per epoch behind. Epoch 0 is the key that came
+   with the code; every later one is wrapped for this member's own public key. */
+function currentEpoch(groupId){
+  const entry = State.keys.get(groupId || State.groupId);
+  return (entry && entry.currentEpoch) || 0;
+}
+
+function messageKey(epoch){
   const entry = State.keys.get(State.groupId);
   if(!entry) return null;
-  return State.tab === 'group' ? entry.groupKey : entry.privateKey;
+  if(State.tab !== 'group') return entry.privateKey;
+  const n = (epoch === undefined || epoch === null) ? 0 : epoch;
+  if(!n) return entry.groupKey;
+  return (entry.epochs && entry.epochs.get(n)) || null;
+}
+
+/* Read the epochs this group has, open the ones this member holds a wrap for, and make
+   sure a wrap exists for every key it already holds. A member can only ever enrol itself
+   into an epoch whose key it already has, so this can never hand out a key. */
+async function loadEpochKeys(groupId){
+  const entry = State.keys.get(groupId);
+  if(!entry) return;
+  entry.epochs = entry.epochs || new Map();
+  if(entry.groupKey) entry.epochs.set(0, entry.groupKey);
+  try {
+    const gSnap = await getDoc(doc(db, 'groups', groupId));
+    entry.currentEpoch = (gSnap.exists() && gSnap.data().keyEpoch) || 0;
+  } catch(_){ entry.currentEpoch = entry.currentEpoch || 0; }
+  try {
+    const snap = await getDocs(collection(db, 'groups', groupId, 'epochs'));
+    const nums = snap.docs.map(d=>parseInt(d.id, 10)).filter(n=>Number.isInteger(n) && n > 0).sort((a, b)=>a - b);
+    for(const n of nums){
+      if(entry.epochs.has(n)) continue;
+      if(!entry.identity || !entry.identity.privateKey) continue;
+      try {
+        const own = await getDoc(doc(db, 'groups', groupId, 'epochs', String(n), 'keys', State.user.uid));
+        if(!own.exists() || !own.data().wrap) continue;
+        const k = await Crypto.unwrapKeyFromMember(own.data().wrap, entry.identity.privateKey);
+        entry.epochs.set(n, k);
+      } catch(_){}
+    }
+  } catch(_){}
+  await selfEnrolEpochs(groupId);
+}
+
+async function selfEnrolEpochs(groupId){
+  const entry = State.keys.get(groupId);
+  if(!entry || !entry.epochs || !entry.identity || !entry.identity.publicKeySpki) return;
+  for(const [n, key] of entry.epochs){
+    try {
+      const ref = doc(db, 'groups', groupId, 'epochs', String(n), 'keys', State.user.uid);
+      const own = await getDoc(ref);
+      if(own.exists()) continue;
+      const wrap = await Crypto.wrapKeyForMember(key, entry.identity.publicKeySpki);
+      await setDoc(ref, { wrap: wrap });
+    } catch(_){ /* a write the rules refuse changes nothing: the key is still in memory */ }
+  }
 }
 
 /* One gesture layer for a message: long-press opens the small action bar,
@@ -2890,8 +3005,9 @@ async function renderMessage(id, data, animate){
     text = '[رسالة من النسخة القديمة — مش مقروءة]';
   } else {
     try {
-      const key = messageKey();
-      text = key ? await Crypto.decryptText(key, data.ct, data.iv) : '[لا يمكن فك التشفير]';
+      const key = messageKey(data.epoch);
+      if(!key && data.epoch) text = '[رسالة بمفتاح جروب جديد — مش عندك]';
+      else text = key ? await Crypto.decryptText(key, data.ct, data.iv) : '[لا يمكن فك التشفير]';
     } catch(e){ text = '[فشل فك التشفير]'; }
   }
   State.textCache.set(id, { text, name: data.senderName || (mine ? 'أنا' : 'عضو') });
@@ -3216,8 +3332,12 @@ if(_locItem) _locItem.addEventListener('click', ()=>{ hideChatMenu(); sendLocati
 async function handleSend(){
   const text = els.composer.value.trim();
   if(!text || State.sending) return;
-  const key = messageKey();
-  if(!key){ UI.toast('مفتاح التشفير غير متاح', 'error'); return; }
+  const epochNow = State.tab === 'group' ? currentEpoch(State.groupId) : null;
+  const key = messageKey(epochNow);
+  if(!key){
+    UI.toast(epochNow ? 'مفتاح الجروب الجديد لسه مجاش عندك — استنى لحظة' : 'مفتاح التشفير غير متاح', 'error');
+    return;
+  }
   State.sending = true;
   els.sendBtn.disabled = true;
   els.composer.value = '';
@@ -3235,6 +3355,7 @@ async function handleSend(){
       sentAt: serverTimestamp(),
       seen: false
     };
+    if(epochNow) payload.epoch = epochNow;
     if(State.replyTo) payload.replyToId = State.replyTo.id;
     if(State.pendingMentions.length) payload.mentions = State.pendingMentions.slice();
     const newRef = doc(messagesCollection());
