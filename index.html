@@ -950,7 +950,7 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
 </style>
 <script>document.documentElement.setAttribute('data-theme','dark');</script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<script>window.__DX_VERSION = 29;</script>
+<script>window.__DX_VERSION = 30;</script>
 <style id="dx-av-picker-css">
 .dx-my-av{width:42px;height:42px;flex:0 0 42px;border-radius:50%;padding:0;border:1px solid rgba(255,255,255,.14);
   background:#15181A;display:grid;place-items:center;overflow:hidden;cursor:pointer}
@@ -2369,7 +2369,10 @@ async function handleLogin(){
       });
     }
 
-    // The account row is the identity the admin lists and picks from.
+    /* Three separate steps, three separate sentences. They used to share one catch that always
+       blamed the name, so a refused key publish or a refused thread looked like a name problem
+       and sent everyone hunting in the wrong place. */
+    // (1) the account row: the identity the admin lists and picks from.
     try {
       /* The rules let an existing account change only displayName, avatar and lastSeenAt.
          Sending createdAt again is what got the write denied on a second login. */
@@ -2383,11 +2386,25 @@ async function handleLogin(){
       };
       if(!accExists) accPayload.createdAt = serverTimestamp();
       await setDoc(accRef, accPayload, { merge: true });
-      await publishAccountKey();
-      await ensureOwnThread(inviteId, joined.invite);
     } catch(e){
-      console.warn('account row:', e.code);
-      UI.toast('الحساب اتعمل بس اسمه مش اتسجل عند الأدمن. الاسم لازم حرفين على الأقل.', 'error');
+      console.warn('account row:', e && e.code);
+      const why = (e && e.code) || '';
+      UI.toast('الحساب اتعمل بس سجله عند الأدمن ما اتكتبش (' + why + '). '
+        + (why === 'permission-denied' ? 'القواعد رافضة الكتابة — تأكد إن Publish اتعمل.' : 'جرّب تاني.'), 'error', 7000);
+    }
+    // (2) publishing this device's public key, which is what lets the admin add them to a group.
+    try {
+      await publishAccountKey();
+    } catch(e){
+      console.warn('publish key:', e && e.code);
+      UI.toast('مفتاحك مش اتنشر (' + ((e && e.code) || '') + '). الأدمن مش هيقدر يضيفك لجروب لحد ما يتنشر.', 'error', 6000);
+    }
+    // (3) the person's own thread: threads/{uid}. Without it the private chat has nowhere to live.
+    try {
+      await ensureOwnThread(joined.inviteId, joined.invite);
+    } catch(e){
+      console.warn('own thread:', e && e.code);
+      UI.toast('مقدرتش أفتح محادثتك الخاصة (' + ((e && e.code) || '') + ').', 'error', 7000);
     }
 
     await syncAccountPointers();
@@ -2466,11 +2483,13 @@ function threadIdNow(){
 }
 function pmCol(sub){
   const uid = threadIdNow();
+  if(!uid) throw new Error('مش عارف أفتح المحادثة — الحساب مش متسجل على الجهاز');
   if(State.privateLegacy && State.privateHost) return collection(db, 'groups', State.privateHost, 'members', uid, sub);
   return collection(db, 'threads', uid, sub);
 }
 function pmDoc(sub, id){
   const uid = threadIdNow();
+  if(!uid) throw new Error('مش عارف أفتح المحادثة — الحساب مش متسجل على الجهاز');
   if(State.privateLegacy && State.privateHost) return doc(db, 'groups', State.privateHost, 'members', uid, sub, id);
   return doc(db, 'threads', uid, sub, id);
 }
@@ -2516,7 +2535,14 @@ async function ensureOwnThread(codeId, invite){
       createdAt: serverTimestamp()
     });
     State.privateLegacy = false;
-  } catch(e){ /* the admin's migration can create it later; nothing is lost */ }
+    State.threadError = '';
+  } catch(e){
+    /* Silence here is what made "messages do not send" a mystery: no thread, no reason, and the
+       chat carries on writing into a path that was never created. Say it out loud. */
+    State.threadError = (e && (e.code || e.message)) || 'unknown';
+    console.error('thread create refused:', State.threadError, e);
+    throw e;
+  }
 }
 
 /* The account's own thread, as the membership-shaped object the rest of the app passes around. */
@@ -2629,7 +2655,9 @@ async function setActiveGroup(groupId, opts){
     if(e && e.staleInvite){
       /* The invite really is gone. Keep everything anyway: nothing in this app deletes his
          access because a request came back empty. He decides. */
-      UI.toast('الكود المحفوظ مش موجود عند الأدمن. مش هنمسح حاجة، تقدر تدخل كود جديد.', 'error');
+      /* The saved code no longer opens anything at the admin's side. Say exactly that: it is
+         not "your code never existed", and it is not a reason to wipe what is on the phone. */
+      UI.toast('الجلسة المحفوظة على الجهاز مش شغالة عند الأدمن. مش هنمسح حاجة — اطلب كود جديد وادخله.', 'error', 7000);
       return;
     }
     if(e && e.rulesDenied){
