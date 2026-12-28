@@ -2324,7 +2324,20 @@ async function syncAccountPointers(){
       persistSession();
     }
     const ids = Array.isArray(acc.groupIds) ? acc.groupIds : [];
-    let added = false;
+    /* The admin takes a person out of a group by removing the id here. A row drawn from an id he
+       has removed is a dead group the person cannot get rid of: opening it only says the key has
+       not arrived. Only rows we invented from this list are dropped - a real membership, with a
+       code saved on this device, is never removed by a pointer read. */
+    const host0 = State.account && State.account.adminGroupId;
+    const before = (State.memberships || []).length;
+    State.memberships = (State.memberships || []).filter(m=>{
+      if(!m || !m.groupId) return false;
+      if(!m.noCode) return true;
+      if(ids.indexOf(m.groupId) !== -1) return true;
+      if(host0 && m.groupId === host0) return true;   /* the private thread is not a membership */
+      return false;
+    });
+    let added = State.memberships.length !== before;
     for(const gid of ids){
       if(!gid) continue;
       if((State.memberships || []).some(m=>m.groupId === gid)) continue;
@@ -2511,7 +2524,13 @@ async function threadState(){
   if(!uid) return;
   try {
     const snap = await getDoc(doc(db, 'threads', uid));
-    if(snap.exists()){ State.threadDoc = snap.data() || {}; return; }
+    if(snap.exists()){
+      State.threadDoc = snap.data() || {};
+      /* Their own messages may still be sitting in the old group path, where the admin's copy
+         could not write them. Bring them across with this device's own credentials. */
+      copyMyLegacyMessages().catch(()=>{});
+      return;
+    }
   } catch(e){
     if(e && e.code === 'permission-denied') State.threadError = 'permission-denied';
     return;
@@ -2519,6 +2538,62 @@ async function threadState(){
   /* No thread yet: read the old place, and only the old place, until the migration copies it. */
   State.privateLegacy = !!(State.privateHost);
 }
+/* The admin's migration copies with the admin's credentials, and the rules refuse a thread
+   message that says sender 'member' unless it is written by that person (request.auth.uid == tid).
+   So the member copies their own side, with their own credentials: same ciphertext, same ids, so
+   the two halves meet instead of duplicating. Idempotent - an id already in the thread is skipped,
+   and the flag is only set once nothing failed. */
+async function copyMyLegacyMessages(){
+  const uid = threadIdNow();
+  const out = { copied: 0, skipped: 0, failed: 0, total: 0 };
+  const host = String(State.privateHost || '');
+  if(!uid || !host) return out;
+  const flagKey = 'dx_legacy_moved_' + uid;
+  try { if(localStorage.getItem(flagKey) === '1') return out; } catch(_){}
+  /* Only once the new thread exists: before that the old path is still the live one. */
+  try { const t = await getDoc(doc(db,'threads',uid)); if(!t.exists()) return out; } catch(_){ return out; }
+  let docs = [];
+  try { docs = (await getDocs(collection(db,'groups',host,'members',uid,'messages'))).docs; }
+  catch(_){ return out; }
+  out.total = docs.length;
+  const fallbackName = String((State.account && State.account.displayName)
+    || (State.threadDoc && State.threadDoc.memberName) || 'عضو').slice(0, 60) || 'عضو';
+  for(const d of docs){
+    const v = d.data() || {};
+    if(String(v.sender || '') !== 'member'){ out.skipped++; continue; }
+    const payload = {
+      sender: 'member',
+      senderUid: uid,
+      senderName: String(v.senderName || fallbackName).slice(0, 60) || fallbackName,
+      ct: String(v.ct || ''),
+      iv: String(v.iv || ''),
+      v: 2,
+      sentAt: v.sentAt || serverTimestamp(),
+      seen: !!v.seen
+    };
+    if(!payload.ct || !payload.iv){ out.failed++; continue; }
+    if(v.replyToId) payload.replyToId = String(v.replyToId);
+    if(Array.isArray(v.mentions)) payload.mentions = v.mentions;
+    if(typeof v.epoch === 'number' && v.epoch >= 0) payload.epoch = v.epoch;
+    try {
+      const dst = doc(db,'threads',uid,'messages',d.id);
+      const ex = await getDoc(dst);
+      if(ex.exists()){ out.skipped++; continue; }
+      await setDoc(dst, payload);
+      out.copied++;
+    } catch(e){ out.failed++; console.warn('legacy copy', d.id, e && e.code); }
+  }
+  if(!out.failed){
+    try { localStorage.setItem(flagKey, '1'); } catch(_){}
+    if(out.copied > 0){
+      /* The new home has their side now: stop reading the old one and reload the thread. */
+      State.privateLegacy = false;
+      try { if(typeof subscribeToMessages === 'function' && State.tab === 'private') subscribeToMessages(); } catch(_){}
+    }
+  }
+  return out;
+}
+
 /* Every person gets one thread the moment they redeem a code: threads/{uid}, with no group in it.
    If an older copy of their chat still lives under a group, this does nothing and leaves it to
    the migration, so a returning person never lands in an empty conversation. */
