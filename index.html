@@ -2382,48 +2382,6 @@ function watchAccountPointers(uid){
   } catch(e){ console.warn('account listener start', e && e.code); }
 }
 
-/* The admin's add writes two documents: the membership under the group (with the key wrap) and
-   accounts/{uid}.groupIds. groupIds can land first, so a new group can be known before it can be
-   opened. Rather than give up and wait for the next account change, watch this person's own
-   member row - they may read it - and fill the group in the moment the wrap appears. A short
-   backoff poll backs the listener up in case that read is refused or the snapshot is slow. */
-function watchGroupKey(gid){
-  if(!gid || !State.user) return;
-  State.keyWatch = State.keyWatch || {};
-  if(State.keyWatch[gid]) return;
-  const uid = State.user.uid;
-  let unsub = null, stopped = false;
-  const stop = ()=>{ stopped = true; try { if(unsub) unsub(); } catch(_){} delete State.keyWatch[gid]; };
-  const tryKey = async ()=>{
-    const m = membershipFor(gid);
-    if(!m || !State.user){ stop(); return; }
-    try { await keysFor(m); } catch(_){}
-    try { await loadEpochKeys(gid); } catch(_){}
-    const e = State.keys.get(gid);
-    const have = (e && e.epochs) ? e.epochs.size : 0;
-    if(have > 0){
-      m.pending = false;
-      stop();
-      try { await refreshPendingFlags(); } catch(_){}
-      try { renderPendingNote(); } catch(_){}
-      try { await loadConversations(); } catch(_){}
-    }
-  };
-  try {
-    unsub = onSnapshot(doc(db,'groups',gid,'members',uid), ()=>{ tryKey(); }, ()=>{});
-    State.keyWatch[gid] = stop;
-  } catch(_){ State.keyWatch[gid] = stop; }
-  let n = 0;
-  const tick = async ()=>{
-    if(stopped) return;
-    await tryKey();
-    if(stopped) return;
-    if(++n >= 4){ stop(); return; }
-    setTimeout(tick, 1500 * n);
-  };
-  setTimeout(tick, 1200);
-}
-
 async function onAccountPointersChanged(acc){
   const res = await applyAccountPointers(acc);
   if(!res.added.length && !res.removed) return;
@@ -2434,8 +2392,6 @@ async function onAccountPointersChanged(acc){
     if(!m) continue;
     try { await keysFor(m); } catch(e){ console.warn('key for new group', e && e.code); }
     try { await loadEpochKeys(gid); } catch(_){}
-    /* Not openable yet: keep watching that one membership row until the wrap lands. */
-    watchGroupKey(gid);
   }
   try { await refreshPendingFlags(); } catch(_){}
   try { renderPendingNote(); } catch(_){}
@@ -4060,7 +4016,6 @@ document.addEventListener('visibilitychange', async function(){
         if(!m) continue;
         try { await keysFor(m); } catch(_){}
         try { await loadEpochKeys(gid); } catch(_){}
-        watchGroupKey(gid);
       }
     }
     await refreshPendingFlags();
@@ -4193,8 +4148,8 @@ function renderPendingNote(){
     el.style.display = held ? 'block' : 'none';
     if(held){
       el.textContent = held === 1
-        ? 'المشرف ضافك لجروب جديد. بيتفتح حالاً.'
-        : 'المشرف ضافك لجروبات جديدة. بتتفتح حالاً.';
+        ? 'المشرف ضافك لجروب جديد. هتلاقيه هنا أول ما يفتح التطبيق.'
+        : 'المشرف ضافك لجروبات جديدة. هتلاقيها هنا أول ما يفتح التطبيق.';
     }
   }
   /* While something is held, look again on a slow timer: the wrap comes from the admin's
@@ -4234,15 +4189,8 @@ async function loadConversations(){
     /* A group the admin added them to has no private thread of its own: its key arrived as a
        wrap, and the chat with the admin lives in the account's host group. */
     if(!m.noCode) rows.push(await conversationFor(m, 'private'));
-    /* The group exists but its key has not arrived: show it as it is, with a line that says so,
-       instead of leaving him with nothing to look at. watchGroupKey fills it in when the wrap
-       lands, without a relaunch. */
-    if(m.pending){
-      rows.push({ groupId: m.groupId, tab: 'group', name: m.groupName || 'جروب جديد', adminName: '',
-                  lastText: 'المشرف ضافك — بيتفتح حالاً', lastTime: null, unread: 0,
-                  avatar: m.avatar || '0', pending: true });
-      continue;
-    }
+    /* Nothing is wrapped for this person yet: hold the row until the key lands. */
+    if(m.pending) continue;
     rows.push(await conversationFor(m, 'group'));
   }
   rows.sort((a,b)=>{
