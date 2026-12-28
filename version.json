@@ -1,6 +1,6 @@
 {
-  "versionCode": 23,
-  "versionName": "1.23",
+  "versionCode": 24,
+  "versionName": "1.24",
   "apk": "https://github.com/a7medmogamal-bot/ENIGMA1/releases/latest/download/dexter.apk",
-  "notes": "أفاتار الحرف و دايرتين الجروب بدل صور، رياكشن لايف، و تحسينات الشات على التابلت و الكمبيوتر."
+  "notes": "التشفير اتحصّن من جديد، الكود مش بيتخزن صريح على الجهاز، الصور العشرين رجعت، و التنقل بقى أسرع."
 }
