@@ -3729,7 +3729,9 @@ async function handleSend(){
     await setDoc(newRef, payload);
     hideReplyBar();
     State.pendingMentions = [];
-    if(State.tab === 'private' && State.group?.disappearOnReply){
+    /* Disappear-after-reply belongs to a group. In a private chat it must never delete
+       anything: State.group can still carry the last group's settings. */
+    if(State.tab === 'group' && State.group?.disappearOnReply){
       await deleteSeenAdminMessages();
     }
   } catch(e){
