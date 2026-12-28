@@ -3956,16 +3956,23 @@ function watchCollection(path, ref, titleFor){
     });
     State.notifyMarks[path] = newest;
     if(mark == null) return;
-    if(document.visibilityState === 'visible') return;
     fresh.forEach(function(f){
+      /* His own messages never count, and neither does the conversation he already has open. */
       if(f.v.senderUid && f.v.senderUid === State.user.uid) return;
       const openHere = document.getElementById('chat-screen') && document.getElementById('chat-screen').classList.contains('active')
         && ((path.indexOf('p:') === 0 && State.tab === 'private') || (path.indexOf('g:') === 0 && State.tab === 'group'))
         && State.groupId === path.slice(2);
       if(openHere) return;
-      try{ State.lastNotify = { at: Date.now(), title: titleFor(f.v), path: path }; }catch(_){}
+      const line = titleFor(f.v);
+      try{ State.lastNotify = { at: Date.now(), title: line, path: path }; }catch(_){}
+      /* The unread count feeds the persistent line, which must be right whether the app is in
+         front of him or behind another window: that line is the only thing he sees then. */
+      State.lastMsgFrom = line;
+      State.lastMsgChat = path;
       try{ bumpUnread(path.slice(2), path.indexOf('p:') === 0 ? 'private' : 'group', 1); }catch(_){}
-      try{ DN.notifyMessage({ chatId: path.slice(2), title: titleFor(f.v), body: '' }); }catch(err){ State.lastNotify = { at: Date.now(), title: titleFor(f.v), path: path, error: String(err && (err.message || err)) }; }
+      /* The popup is only worth raising when he is not looking at the app. */
+      if(document.visibilityState === 'visible') return;
+      try{ DN.notifyMessage({ chatId: path.slice(2), title: line, body: '' }); }catch(err){ State.lastNotify = { at: Date.now(), title: line, path: path, error: String(err && (err.message || err)) }; }
     });
   }, function(){});
   State.notifyStarted[path] = un;
@@ -4000,6 +4007,7 @@ document.addEventListener('visibilitychange', function(){
    a group while the phone was in a pocket. One read plus one key check on the way in. */
 document.addEventListener('visibilitychange', async function(){
   if(document.visibilityState !== 'visible' || !State.user) return;
+  try { await openPendingChat(); } catch(_){}
   try {
     const res = await syncAccountPointers();
     if(res && res.added && res.added.length){
@@ -4027,9 +4035,33 @@ function recomputeBadges(){
   try { if(typeof window.__dxBadges === 'function') window.__dxBadges(p, g); } catch(_){}
   try {
     const DN = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DexterNotify;
-    if(DN) DN.setUnread({ count: p + g });
+    const total = p + g;
+    /* Zero clears the line as well as the count, so a stale "new message" cannot sit there
+       after he has read it. */
+    if(DN) DN.setUnread({
+      count: total,
+      from: total ? String(State.lastMsgFrom || '') : '',
+      chat: total ? String(State.lastMsgChat || '') : ''
+    });
   } catch(_){}
   return { p: p, g: g };
+}
+
+/* Tapping the persistent notification hands the conversation back through the native side. */
+async function openPendingChat(){
+  try {
+    const DN = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DexterNotify;
+    if(!DN || !DN.getPendingChat || !State.user) return;
+    const r = await DN.getPendingChat();
+    const raw = String((r && r.chatId) || '');
+    if(!raw) return;
+    const tab = raw.indexOf('g:') === 0 ? 'group' : 'private';
+    const gid = raw.slice(2);
+    if(!gid) return;
+    const m = (State.memberships || []).find(x=>x && x.groupId === gid) || accountMembership(gid);
+    if(!m) return;
+    await openConversation(gid, tab);
+  } catch(e){ console.warn('pending chat', e && e.message); }
 }
 
 function bumpUnread(groupId, tab, delta){
@@ -4181,7 +4213,7 @@ async function loadConversations(){
   try { startNotifyWatchers(); } catch(err){ console.error('notify watchers failed:', err && (err.stack || err.message || err)); }
   try{
     var DN = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DexterNotify;
-    if(DN){ DN.start({}); try{ DN.requestPermission && DN.requestPermission(); }catch(_){} DN.setUnread({ count: unreadPrivate + unreadGroups }); }
+    if(DN){ DN.start({}); try{ DN.requestPermission && DN.requestPermission(); }catch(_){} DN.setUnread({ count: unreadPrivate + unreadGroups, from: (unreadPrivate + unreadGroups) ? String(State.lastMsgFrom || '') : '', chat: (unreadPrivate + unreadGroups) ? String(State.lastMsgChat || '') : '' }); try{ openPendingChat(); }catch(_){} }
   }catch(e){}
   const visible = (State.convs||[]).filter(c => State.convFilter === 'groups' ? c.tab === 'group' : (State.convFilter === 'private' ? c.tab === 'private' : true));
   const totalUnread = visible.reduce((n,c)=>n + (c.unread ? 1 : 0), 0);
@@ -4863,7 +4895,10 @@ body.dx-offline-pad{padding-bottom:38px}
    next to the APK. Nothing here can break the app: a failed check or a failed download
    leaves the running build exactly as it was. */
 (function(){
+  /* The bundle's own number never changes when a new APK is installed, so it cannot decide
+     whether an update is still pending. The native side reports the real installed versionCode. */
   var LOCAL = window.__DX_VERSION || 0;
+  var INSTALLED = LOCAL;
   var MANIFEST = 'https://raw.githubusercontent.com/a7medmogamal-bot/ENIGMA1/main/version.json';
   var box = document.getElementById('dx-upd');
   var sub = document.getElementById('dx-upd-sub');
@@ -4876,11 +4911,21 @@ body.dx-offline-pad{padding-bottom:38px}
   var DISMISS_KEY = 'dx_upd_dismissed';
   function dismissed(v){ try { return localStorage.getItem(DISMISS_KEY) === String(v); } catch(e){ return false; } }
   function dismiss(v){ try { localStorage.setItem(DISMISS_KEY, String(v)); } catch(e){} }
+  function clearDismiss(){ try { localStorage.removeItem(DISMISS_KEY); } catch(e){} }
+  function installedVersion(){
+    var p = plugin();
+    if(!p || !p.installed) return Promise.resolve(INSTALLED);
+    return p.installed().then(function(r){
+      var v = Number((r && r.versionCode) || 0);
+      if(v > 0) INSTALLED = v;
+      return INSTALLED;
+    }).catch(function(){ return INSTALLED; });
+  }
   function show(r){
     remote = r;
     // He closed this version once: it stays closed until a newer one exists.
     if(dismissed(r.versionCode)) return;
-    if(sub && r.versionName) sub.textContent = 'النسخة ' + r.versionName + ' جاهزة — عندك ' + LOCAL;
+    if(sub && r.versionName) sub.textContent = 'النسخة ' + r.versionName + ' جاهزة — عندك ' + INSTALLED;
     box.classList.add('on'); box.setAttribute('aria-hidden','false');
   }
   function get(attempt){
@@ -4891,12 +4936,16 @@ body.dx-offline-pad{padding-bottom:38px}
       .catch(function(){ return null; });
   }
   function check(){
-    get(0).then(function(j){
-      if(j && j.versionCode && Number(j.versionCode) > Number(LOCAL)){ setTimeout(function(){ show(j); }, 1200); return; }
-      // A stale WebView cache can answer with an old manifest: ask once more, differently, before believing it.
-      get(1).then(function(k){
-        if(k && k.versionCode && Number(k.versionCode) > Number(LOCAL)){ setTimeout(function(){ show(k); }, 1200); return; }
-        hide();
+    installedVersion().then(function(inst){
+      get(0).then(function(j){
+        if(j && j.versionCode && Number(j.versionCode) > Number(inst)){ setTimeout(function(){ show(j); }, 1200); return; }
+        // A stale WebView cache can answer with an old manifest: ask once more, differently, before believing it.
+        get(1).then(function(k){
+          if(k && k.versionCode && Number(k.versionCode) > Number(inst)){ setTimeout(function(){ show(k); }, 1200); return; }
+          /* Installed is current or newer: drop the banner and forget the "closed once" mark,
+             so the next real version can show itself. */
+          clearDismiss(); hide();
+        });
       });
     });
   }
