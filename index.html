@@ -950,7 +950,7 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
 </style>
 <script>document.documentElement.setAttribute('data-theme','dark');</script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<script>window.__DX_VERSION = 30;</script>
+<script>window.__DX_VERSION = 32;</script>
 <style id="dx-av-picker-css">
 .dx-my-av{width:42px;height:42px;flex:0 0 42px;border-radius:50%;padding:0;border:1px solid rgba(255,255,255,.14);
   background:#15181A;display:grid;place-items:center;overflow:hidden;cursor:pointer}
@@ -1180,7 +1180,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.2/fireba
 import { getAuth, signInAnonymously, onAuthStateChanged, setPersistence, browserLocalPersistence, signOut } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, arrayUnion,
-  collection, query, orderBy, where, getDocs, limit,
+  collection, collectionGroup, query, orderBy, where, getDocs, limit,
   onSnapshot, serverTimestamp, writeBatch, deleteField
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 
@@ -2120,6 +2120,10 @@ async function ensureAnonymousAuth(){
          created, and it is created once. */
       settled = true;
       try { if(unsub) unsub(); } catch(_){}
+      /* One identity, created once. A second anonymous sign-in while a user exists would orphan
+         the account row, the published key and every group wrap made for the first one. */
+      window.__dxMints = (window.__dxMints || 0) + 1;
+      if(window.__dxMints > 1) console.warn('anonymous identity minted again', window.__dxMints);
       signInAnonymously(auth).then(cr=>resolve(cr.user)).catch(reject);
     }, err=>finish(reject, err));
   });
@@ -2372,7 +2376,7 @@ function ensureAccountKeyPublished(){
    which groups the person is in, and nothing else. Called once at start and again on every
    live change, so the same code decides the rows and the lock in both cases. */
 async function applyAccountPointers(acc){
-  const out = { added: [], removed: false };
+  const out = { added: [], removed: false, missing: [] };
   if(!acc) return out;
   try {
     if(acc.privateGroupId && State.account && !State.account.adminGroupId){
@@ -2380,21 +2384,31 @@ async function applyAccountPointers(acc){
       persistSession();
     }
     const ids = Array.isArray(acc.groupIds) ? acc.groupIds : [];
+    try { State.account = State.account || {}; State.account._groupIdsLen = ids.length; } catch(_){}
     /* The admin takes a person out of a group by removing the id here. A row drawn from an id he
        has removed is a dead group the person cannot get rid of: opening it only says the key has
        not arrived. Only rows we invented from this list are dropped - a real membership, with a
        code saved on this device, is never removed by a pointer read. */
     const host0 = State.account && State.account.adminGroupId;
     const before = (State.memberships || []).length;
+    /* A group this device has opened stays here even when the account row does not list it: the
+       pointer can be missing for reasons that have nothing to do with this person's access, and
+       dropping the row on that basis locks a real member out of a group they are in. The
+       membership document is the truth: verifyRestoredSession() reads each one at startup and
+       only a document the server says is gone removes the row. */
     State.memberships = (State.memberships || []).filter(m=>{
       if(!m || !m.groupId) return false;
-      if(!m.noCode) return true;
-      if(ids.indexOf(m.groupId) !== -1) return true;
       if(host0 && m.groupId === host0) return true;   /* the private thread is not a membership */
-      return false;
+      return true;
     });
     let added = State.memberships.length !== before;
     out.removed = State.memberships.length < before;
+    /* Groups this device knows that the account row does not list. A missing id is not proof of
+       anything - it can be a write that never landed - so it is only a hint to go and ask the
+       membership document itself. */
+    out.missing = (State.memberships || [])
+      .filter(m=>m && m.groupId && ids.indexOf(m.groupId) === -1 && !(host0 && m.groupId === host0))
+      .map(m=>m.groupId);
     for(const gid of ids){
       if(!gid) continue;
       if((State.memberships || []).some(m=>m.groupId === gid)) continue;
@@ -2409,17 +2423,74 @@ async function applyAccountPointers(acc){
   return out;
 }
 
+/* The account row is the only pointer the published rules give a member to their own groups:
+   groups list is admin-only, and members list needs a group id the person already has. So a
+   person whose account row lost the id cannot find the group by itself today - but it can try
+   the one route that would work once the rules allow it, and record exactly why it failed
+   instead of leaving the person locked out with no explanation. */
+async function adoptOwnMemberships(){
+  const uid = State.user && State.user.uid;
+  if(!uid) return 0;
+  if((State.memberships || []).some(m=>m && m.groupId)) return 0;
+  State.keyErrors = State.keyErrors || {};
+  try {
+    const snap = await getDocs(query(collectionGroup(db,'members'), where('uid','==',uid)));
+    let adopted = 0;
+    snap.docs.forEach(d=>{
+      const host = d.ref.parent && d.ref.parent.parent;
+      const gid = host && host.id;
+      if(!gid) return;
+      if((State.memberships || []).some(m=>m.groupId === gid)) return;
+      State.memberships.push({ groupId: gid, inviteId: '', code: '', joinedAt: Date.now(), groupName: '', noCode: true });
+      adopted++;
+    });
+    if(adopted){ persistSession(); delete State.keyErrors['selfHeal']; }
+    return adopted;
+  } catch(e){
+    State.keyErrors['selfHeal'] = (e && (e.code || e.message)) || 'failed';
+    return 0;
+  }
+}
+
 async function syncAccountPointers(){
   try {
     const user = auth.currentUser;
-    if(!user) return { added: [], removed: false };
+    if(!user) return { added: [], removed: false, missing: [] };
+    /* One identity, or no read. A read made under a different identity than the one this app
+       is drawing for is refused by the rules and would look like a server fault; it is not. */
+    const su = String((State.user && State.user.uid) || '');
+    if(su && su !== user.uid){
+      State.keyErrors = State.keyErrors || {};
+      State.keyErrors['account'] = 'identity-mismatch';
+      try { renderConversations(); } catch(_){}
+      return { added: [], removed: false, missing: [] };
+    }
     const snap = await getDoc(doc(db, 'accounts', user.uid));
     if(!snap.exists()) return { added: [], removed: false };
     /* The document is applied here; the listener that keeps it live is started by
        showConversations, once the restore has already succeeded. A listener must never be
        able to fail a restore. */
-    return await applyAccountPointers(snap.data() || {});
-  } catch(e){ /* offline: the next open tries again */ return { added: [], removed: false }; }
+    const res = await applyAccountPointers(snap.data() || {});
+    State.keyErrors = State.keyErrors || {};
+    delete State.keyErrors['account'];
+    /* Nothing on the account row: look for this person's own member rows before giving up. */
+    if(!(State.memberships || []).length){
+      try {
+        if(await adoptOwnMemberships()){
+          res.added = res.added || [];
+          try { renderConversations(); } catch(_){}
+          try { loadConversations(); } catch(_){}
+        }
+      } catch(_){}
+    }
+    return res;
+  } catch(e){
+    /* Keep the reason: the locked screen shows it, so "nothing happened" is never the answer. */
+    State.keyErrors = State.keyErrors || {};
+    State.keyErrors['account'] = (e && (e.code || e.message)) || 'read failed';
+    try { renderConversations(); } catch(_){}
+    return { added: [], removed: false };
+  }
 }
 
 /* One listener on this person's account row. groupIds is the only thing the admin changes
@@ -2433,7 +2504,14 @@ function watchAccountPointers(uid){
     State.unsubAccount = onSnapshot(doc(db,'accounts',uid), snap=>{
       if(!snap.exists()) return;
       onAccountPointersChanged(snap.data() || {}).catch(e=>console.warn('account sync', e && e.code));
-    }, err=>{ console.warn('account listener', err && err.code); });
+    }, err=>{
+      /* A refused listener is the one place a real refusal used to vanish: it gets a code and a
+         repaint now, so the locked screen can say it instead of showing nothing. */
+      State.keyErrors = State.keyErrors || {};
+      State.keyErrors['account'] = (err && err.code) || 'listener failed';
+      console.warn('account listener', err && err.code);
+      try { renderConversations(); } catch(_){}
+    });
   } catch(e){ console.warn('account listener start', e && e.code); }
 }
 
@@ -2476,8 +2554,34 @@ function watchGroupKey(gid){
   }, 2000);
 }
 
+/* The account row losing an id is a hint, not a verdict: ask the membership document. Only a
+   document the server says is gone takes the group off this device. */
+async function confirmRemovedGroups(gids){
+  const uid = State.user && State.user.uid;
+  if(!uid || !gids || !gids.length) return 0;
+  const gone = [];
+  for(const gid of gids){
+    try {
+      const snap = await getDoc(doc(db, 'groups', gid, 'members', uid));
+      if(!snap.exists()) gone.push(gid);
+    } catch(e){ /* cannot tell: keep the row */ }
+  }
+  if(!gone.length) return 0;
+  State.memberships = (State.memberships || []).filter(m=>gone.indexOf(m.groupId) === -1);
+  persistSession();
+  return gone.length;
+}
+
 async function onAccountPointersChanged(acc){
   const res = await applyAccountPointers(acc);
+  if(res.missing && res.missing.length){
+    try {
+      if(await confirmRemovedGroups(res.missing)){
+        res.removed = true;
+        try { renderConversations(); } catch(_){}
+      }
+    } catch(_){}
+  }
   if(!res.added.length && !res.removed) return;
   /* A new group needs its key before it can be opened or written to: fetch the wrap now,
      from the same live refresh, instead of waiting for a relaunch. */
@@ -3042,6 +3146,9 @@ async function forceOut(){
 async function restoreSession(){
   const session = loadSession();
   if(!session) return false;
+  /* The uid this device's session was written under. Kept so the app can say, on the locked
+     screen, whether the identity it is reading with is the same one the session belongs to. */
+  State.sessUid = String(session.uid || '');
   /* The stored code is sealed with the device key: open it before anything reads it.
      If the key is gone, nothing is deleted; he is asked for the code once. */
   if(Array.isArray(session.memberships)) State.memberships = session.memberships;
@@ -3096,7 +3203,16 @@ async function restoreSession(){
     const user = await ensureAnonymousAuth();
     State.user = user;
     State.deviceId = getDeviceId();
-    if(session.uid !== user.uid || session.deviceId !== State.deviceId){ clearSession(); return false; }
+    if(session.uid !== user.uid || session.deviceId !== State.deviceId){
+      /* This used to clear the session and drop the person on the code screen: a different
+         identity, and everything they had disappeared with it. Keep the session, paint what is
+         saved, and say which two identities disagree. */
+      State.keyErrors = State.keyErrors || {};
+      State.keyErrors['session'] = 'uid mismatch: saved ' + String(session.uid || '').slice(0,8) + '… vs ' + String(user.uid || '').slice(0,8) + '…';
+      showConversations();
+      UI.toast('الجلسة على الجهاز ده مربوطة بحساب تاني. مفيش حاجة اتمسحت — قولنا لنا لو الجروب مش فاتح.', 'info', 9000);
+      return true;
+    }
 
     /* A person whose only chat is their thread, or who was added to a group by the admin, has
        no membership carrying an inviteId - and this filter used to empty the list, clear the
@@ -4574,7 +4690,29 @@ function renderConversations(){
         els.convEmpty.innerHTML = '<div class="dx-lock-av">' + sigilSVG('', '', 64, true) +
           '<span class="dx-lock-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' +
           '<rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2"/><path d="M8.2 10.5V7.6a3.8 3.8 0 0 1 7.6 0v2.9"/></svg></span></div>' +
-          '<strong>لسه مش في أي جروب</strong>لما حد يضيفك لجروب، هتلاقيه هنا.';
+          '<strong>لسه مش في أي جروب</strong>لما حد يضيفك لجروب، هتلاقيه هنا.'
+          + (function(){
+              /* Small and grey, only while there is nothing: enough for us to see what the device
+                 actually read, useless to anyone else. Disappears the moment a group exists. */
+              try {
+                const uid = String((State.user && State.user.uid) || '');
+                const au = String((auth.currentUser && auth.currentUser.uid) || '');
+                const su = String(State.sessUid || '');
+                const ids = State.account && State.account._groupIdsLen;
+                const errs = State.keyErrors || {};
+                const bits = [
+                  'uid ' + (au || uid).slice(-4),
+                  'sess ' + (su ? su.slice(-4) : 'none'),
+                  (su && au && su !== au ? 'MISMATCH' : ''),
+                  'ids ' + (typeof ids === 'number' ? ids : '?'),
+                  'mem ' + ((State.memberships || []).length),
+                  (errs.account ? 'acct ' + String(errs.account).slice(0,30) : ''),
+                  (errs.selfHeal ? 'find ' + String(errs.selfHeal).slice(0,30) : '')
+                ].filter(Boolean);
+                return '<div style="margin-top:10px;font-size:10.5px;line-height:1.6;color:#8A8A8E;direction:ltr;text-align:center">'
+                  + escapeHtml(bits.join(' · ')) + '</div>';
+              } catch(_){ return ''; }
+            })();
       } else if(State.convFilter === 'private'){
         els.convEmpty.innerHTML = '<strong>لا محادثات بعد</strong>أضف كود جروب وابدأ.';
       } else {
