@@ -950,7 +950,7 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
 </style>
 <script>document.documentElement.setAttribute('data-theme','dark');</script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<script>window.__DX_VERSION = 26;</script>
+<script>window.__DX_VERSION = 27;</script>
 <style id="dx-av-picker-css">
 .dx-my-av{width:42px;height:42px;flex:0 0 42px;border-radius:50%;padding:0;border:1px solid rgba(255,255,255,.14);
   background:#15181A;display:grid;place-items:center;overflow:hidden;cursor:pointer}
@@ -1058,6 +1058,7 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
       <button class="filter-chip" data-filter="unread">غير مقروء</button>
       <button class="filter-chip" data-filter="groups">الجروبات</button>
     </div>
+    <div id="dx-pending-note" style="display:none;margin:0 4px 10px;padding:11px 13px;border-radius:14px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.10);color:#C9C4BA;font-size:12.5px;line-height:1.7"></div>
     <div class="conv-list" id="conv-list"></div>
     
     <div class="conv-empty" id="conv-empty"><strong>لا محادثات بعد</strong>أضف كود جروب وابدأ.</div>
@@ -2250,11 +2251,31 @@ async function publishAccountKey(){
     const user = auth.currentUser;
     if(!user) return;
     let spki = null;
-    for(const entry of State.keys.values()){
-      if(entry && entry.identity && entry.identity.publicKeySpki){ spki = entry.identity.publicKeySpki; break; }
+    /* The account's own thread is the identity the rest of this app unwraps with, so that is
+       the one that gets published: a key the admin wrapped to anything else would be a group
+       this person could not open. */
+    const accM = accountMembership();
+    if(accM){
+      try {
+        const e = await Promise.race([keysFor(accM), new Promise(r=>setTimeout(()=>r(null), 2500))]);
+        if(e && e.identity && e.identity.publicKeySpki) spki = e.identity.publicKeySpki;
+      } catch(_){}
+    }
+    if(!spki){
+      /* No private thread on this device: publish the one identity it does hold, which is the
+         same one keysFor picks for a group the admin added. */
+      const found = [];
+      for(const entry of State.keys.values()){
+        if(entry && entry.identity && entry.identity.publicKeySpki) found.push(entry.identity.publicKeySpki);
+      }
+      if(found.length === 1) spki = found[0];
     }
     if(!spki) return;
+    if(State.publishedSpki === spki) return;
+    const snap = await getDoc(doc(db, 'accounts', user.uid));
+    if(snap.exists() && snap.data().memberPublicKeySpki === spki){ State.publishedSpki = spki; return; }
     await setDoc(doc(db, 'accounts', user.uid), { memberPublicKeySpki: spki }, { merge: true });
+    State.publishedSpki = spki;
   } catch(e){ /* not fatal: it is retried the next time the app opens */ }
 }
 
@@ -2435,6 +2456,13 @@ async function keysFor(membership){
     const accM = accountMembership();
     if(accM && accM.groupId !== membership.groupId){
       try { const e = await keysFor(accM); identity = e && e.identity; } catch(_){}
+    }
+    if(!identity){
+      /* No private thread here: use the one identity this device holds, which is the same one
+         publishAccountKey put on the account row. */
+      const held = [];
+      for(const e of State.keys.values()){ if(e && e.identity && e.identity.privateKey) held.push(e.identity); }
+      if(held.length === 1) identity = held[0];
     }
     const entry = { groupKey: null, privateKey: null, identity: identity };
     State.keys.set(membership.groupId, entry);
@@ -3679,6 +3707,79 @@ function skeletonThread(){
 }
 function clearThreadSkeleton(){ const b=document.getElementById('dx-sk-thread'); if(b) b.remove(); }
 
+/* ============ ADDED BEFORE THE KEY EXISTED ============
+   The admin can put an account in a group before that device has a key of its own: the
+   membership and the number are written at once and marked pendingKey. Nothing is wrapped
+   for them yet, because there is no public key to wrap to. The group is held out of this
+   list until the key lands - a group whose messages cannot be opened is worse than no row -
+   and the list says why it is not there yet. */
+function dxPendingState(docData, epochCount){
+  if(!docData) return 'none';
+  if(docData.pendingKey !== true) return 'ready';
+  return (Number(epochCount) || 0) > 0 ? 'ready' : 'pending';
+}
+
+async function refreshPendingFlags(){
+  if(!State.user || !Array.isArray(State.memberships)){ State.pendingHeld = 0; return 0; }
+  let held = 0;
+  for(const m of State.memberships){
+    if(!m){ continue; }
+    if(!m.noCode){ m.pending = false; continue; }
+    let data = null;
+    try {
+      const snap = await getDoc(doc(db, 'groups', m.groupId, 'members', State.user.uid));
+      data = snap.exists() ? snap.data() : null;
+    } catch(_){ data = null; }
+    if(!data){
+      /* Unreadable right now: keep what we knew. A group whose key never arrived stays held
+         rather than appearing as an empty, broken conversation. */
+      const e = State.keys.get(m.groupId);
+      m.pending = !(e && e.epochs && e.epochs.size);
+      if(m.pending) held++;
+      continue;
+    }
+    if(data.pendingKey !== true){ m.pending = false; continue; }
+    let have = 0;
+    try {
+      await keysFor(m);
+      await loadEpochKeys(m.groupId);
+      const e = State.keys.get(m.groupId);
+      have = (e && e.epochs) ? e.epochs.size : 0;
+    } catch(_){ have = 0; }
+    m.pending = dxPendingState(data, have) === 'pending';
+    if(m.pending) held++;
+  }
+  State.pendingHeld = held;
+  return held;
+}
+
+function renderPendingNote(){
+  const el = document.getElementById('dx-pending-note');
+  const held = Number(State.pendingHeld) || 0;
+  if(el){
+    el.style.display = held ? 'block' : 'none';
+    if(held){
+      el.textContent = held === 1
+        ? 'المشرف ضافك لجروب جديد. هتلاقيه هنا أول ما يفتح التطبيق.'
+        : 'المشرف ضافك لجروبات جديدة. هتلاقيها هنا أول ما يفتح التطبيق.';
+    }
+  }
+  /* While something is held, look again on a slow timer: the wrap comes from the admin's
+     side, and the person should not have to close and reopen the app to see the group. */
+  if(held && !State._pendingTimer){
+    State._pendingTimer = setInterval(async ()=>{
+      try {
+        const still = await refreshPendingFlags();
+        renderPendingNote();
+        if(!still) loadConversations();
+      } catch(_){}
+    }, 30000);
+  } else if(!held && State._pendingTimer){
+    clearInterval(State._pendingTimer);
+    State._pendingTimer = null;
+  }
+}
+
 async function loadConversations(){
   if(!State.user || !State.memberships) return;
   /* One load at a time: a second switch while a load is in flight must not start another
@@ -3688,6 +3789,7 @@ async function loadConversations(){
   try {
   if(!(State.convs || []).length) skeletonList(els.convList, 6);
   const rows = [];
+  await refreshPendingFlags();
   /* The private thread with the admin comes first, so the one-per-person rule below keeps
      the thread that actually holds the messages (the account's host group), not a group the
      person was added to later. */
@@ -3699,6 +3801,8 @@ async function loadConversations(){
     /* A group the admin added them to has no private thread of its own: its key arrived as a
        wrap, and the chat with the admin lives in the account's host group. */
     if(!m.noCode) rows.push(await conversationFor(m, 'private'));
+    /* Nothing is wrapped for this person yet: hold the row until the key lands. */
+    if(m.pending) continue;
     rows.push(await conversationFor(m, 'group'));
   }
   rows.sort((a,b)=>{
@@ -3743,6 +3847,7 @@ async function loadConversations(){
     }
   }
   renderConversations();
+  renderPendingNote();
   } finally { State._loadingConvs = false; }
 }
 

@@ -1,6 +1,6 @@
 {
-  "versionCode": 26,
-  "versionName": "1.26",
+  "versionCode": 27,
+  "versionName": "1.27",
   "apk": "https://github.com/a7medmogamal-bot/ENIGMA1/releases/latest/download/dexter.apk",
-  "notes": "محادثتك بقت تظهر أول ما تسجل، و إضافة حد للجروب بقت بضغطة. الأدمن بقى يفتكرك مش يسألك كل مرة، و كل عضو بقى ليه رقم في الجروب."
+  "notes": "بقيت تضيف العضو للجروب بضغطة واحدة، و أول ما يفتح التطبيق الجروب بيظهرله لوحده."
 }
