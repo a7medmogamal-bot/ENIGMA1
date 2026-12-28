@@ -1177,7 +1177,7 @@ window.__DEXTER_AVATARS__=["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2
 </script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js";
-import { getAuth, signInAnonymously, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
+import { getAuth, signInAnonymously, onAuthStateChanged, setPersistence, browserLocalPersistence, signOut } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, arrayUnion,
   collection, query, orderBy, where, getDocs, limit,
@@ -1941,11 +1941,12 @@ function saveSession(){
     const memberships = (State.memberships || []).map(m=>{
       const c = Object.assign({}, m);
       if(c.codeC) delete c.code;      /* the sealed copy is there: the plain one is never written */
+      if(c.codeLost) delete c.code;   /* sealing failed: never write the code in clear */
       delete c.codeLocked;
       return c;
     });
     const account = State.account ? Object.assign({}, State.account) : null;
-    if(account){ if(account.codeC) delete account.code; delete account.codeLocked; }
+    if(account){ if(account.codeC) delete account.code; if(account.codeLost) delete account.code; delete account.codeLocked; }
     localStorage.setItem('enigma_session_v2', JSON.stringify({
       uid: State.user.uid,
       deviceId: State.deviceId,
@@ -2042,17 +2043,26 @@ async function openSealed(c, ivB64){
   } catch(e){ return null; }
 }
 async function sealSessionCodes(){
+  /* The code is the only thing that opens this person's private key. If it cannot be sealed it
+     must not be written to localStorage in clear: keep it in memory for this session and ask for
+     it again next launch, saying so. */
+  let lost = 0;
   for(const m of (State.memberships || [])){
     if(!m) continue;
     if(m.code && !m.codeC){
       const sealed = await sealCode(m.code);
-      if(sealed){ m.codeC = sealed.c; m.codeIv = sealed.iv; }
+      if(sealed){ m.codeC = sealed.c; m.codeIv = sealed.iv; m.codeLost = false; }
+      else { m.codeLost = true; lost++; }
     }
   }
   const a = State.account;
   if(a && a.code && !a.codeC){
     const sealed = await sealCode(a.code);
-    if(sealed){ a.codeC = sealed.c; a.codeIv = sealed.iv; }
+    if(sealed){ a.codeC = sealed.c; a.codeIv = sealed.iv; a.codeLost = false; }
+    else { a.codeLost = true; lost++; }
+  }
+  if(lost){
+    try { UI.toast('الكود مش اتحفظ على الجهاز ده (التشفير مش متاح). هيتطلب منك تكتبه تاني المرة الجاية.', 'info', 7000); } catch(_){}
   }
 }
 async function unlockSessionCodes(){
@@ -2516,7 +2526,19 @@ async function ensureOwnThread(codeId, invite){
   const uid = threadIdNow();
   if(!uid) return;
   const ref = doc(db, 'threads', uid);
-  try { const snap = await getDoc(ref); if(snap.exists()) return; } catch(_){ return; }
+  /* A network blip here used to return silently and the thread was never created, while messages
+     later landed under it. One retry, then say so. */
+  let exists = false, readErr = null;
+  for(let attempt = 0; attempt < 2; attempt++){
+    try { const snap = await getDoc(ref); exists = snap.exists(); readErr = null; break; }
+    catch(e){ readErr = e; await new Promise(r=>setTimeout(r, 400)); }
+  }
+  if(exists) return;
+  if(readErr){
+    State.threadError = (readErr && (readErr.code || readErr.message)) || 'unknown';
+    console.error('thread read failed twice:', State.threadError, readErr);
+    throw readErr;
+  }
   const host = String((invite && invite.adminGroupId) || '');
   if(host){
     try {
@@ -2888,11 +2910,42 @@ function clearMessages(){
 }
 
 
-function subscribeToMessages(){
+/* The rules require the sender name to equal the membership document's displayName, and the
+   admin can rename a person at any time. The name is refreshed from the member document before
+   a group message goes out; if that read fails, the message is not sent with a name the rules
+   will refuse. */
+async function refreshMemberName(groupId){
+  if(!groupId || State.tab !== 'group') return true;
+  try {
+    const snap = await getDoc(doc(db,'groups',groupId,'members',State.user.uid));
+    if(!snap.exists()) return false;
+    const nm = String(snap.data().displayName || '');
+    if(nm){
+      State.memberNames = State.memberNames || {};
+      State.memberNames[groupId] = nm;
+      const m = State.memberships.find(x=>x.groupId === groupId);
+      if(m){ m.displayName = nm; persistSession(); }
+      return true;
+    }
+    return false;
+  } catch(e){
+    console.warn('member name read', e && e.code);
+    return false;
+  }
+}
+
+async function subscribeToMessages(){
   if(State.unsubMessages) State.unsubMessages();
   State.dividerChecked = false;
   State.newDividerId = null;
-  const q = query(messagesCollection(), orderBy('sentAt','asc'));
+  let _col;
+  try { _col = messagesCollection(); }
+  catch(e){
+    console.warn('messages path', e && e.message);
+    UI.toast(e && e.message ? e.message : 'مش عارف أفتح المحادثة', 'error', 6000);
+    return;
+  }
+  const q = query(_col, orderBy('sentAt','asc'));
   let _notifyPrimed = false;
   State.unsubMessages = onSnapshot(q, snap=>{
     const _firstSnap = !_notifyPrimed;
@@ -3566,6 +3619,16 @@ async function handleSend(){
     UI.toast(epochNow ? 'مفتاح الجروب الجديد لسه مجاش عندك — استنى لحظة' : 'مفتاح التشفير غير متاح', 'error');
     return;
   }
+  /* The name on a group message has to match the membership document, which the admin can
+     change. Refresh it first; if it cannot be confirmed, do not send something the rules will
+     refuse and then leave the composer empty as if it had gone. */
+  if(State.tab === 'group'){
+    const nameOk = await refreshMemberName(State.groupId);
+    if(!nameOk){
+      UI.toast('مش قادر أتأكد من اسمك في الجروب دلوقتي — جرّب تاني بعد لحظة.', 'error', 6000);
+      return;
+    }
+  }
   State.sending = true;
   els.sendBtn.disabled = true;
   els.composer.value = '';
@@ -3576,7 +3639,7 @@ async function handleSend(){
     const payload = {
       sender: 'member',
       senderUid: State.user.uid,
-      senderName: membership?.displayName || 'عضو',
+      senderName: (State.memberNames && State.memberNames[State.groupId]) || membership?.displayName || 'عضو',
       ct: encrypted.ct,
       iv: encrypted.iv,
       v: 2,
