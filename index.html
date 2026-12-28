@@ -2102,10 +2102,26 @@ function getDeviceId(){
 
 /* ============ AUTH ============ */
 async function ensureAnonymousAuth(){
+  /* Wait for the SDK to restore the saved identity BEFORE signing anyone in. Signing in while
+     the restore was still in flight is what handed the app a brand-new anonymous uid on every
+     launch: the account row, the published key, the memberships and every group key wrap made
+     for that identity were orphaned each time, and the code screen came back as if the person
+     had never registered. Only when the restore finishes with nobody signed in do we create an
+     identity. */
   return new Promise((resolve, reject)=>{
     if(auth.currentUser){ resolve(auth.currentUser); return; }
-    const unsub = onAuthStateChanged(auth, user=>{ if(user){ unsub(); resolve(user); } }, reject);
-    signInAnonymously(auth).catch(reject);
+    let settled = false;
+    let unsub = null;
+    const finish = (fn, val)=>{ if(settled) return; settled = true; try { if(unsub) unsub(); } catch(_){} fn(val); };
+    unsub = onAuthStateChanged(auth, user=>{
+      if(settled) return;
+      if(user){ finish(resolve, user); return; }
+      /* The restore is done and nobody is signed in: this is the only place a new identity is
+         created, and it is created once. */
+      settled = true;
+      try { if(unsub) unsub(); } catch(_){}
+      signInAnonymously(auth).then(cr=>resolve(cr.user)).catch(reject);
+    }, err=>finish(reject, err));
   });
 }
 
@@ -2277,20 +2293,30 @@ async function ensureIdentity(inviteId, groupId, codeKey, invite){
 /* The admin can only put this person in a group if it knows the public half of their key:
    that is what the group key is wrapped to, and to nobody else. The private half never
    leaves the device, wrapped by the code. */
+/* Publishing this device's public key is the ONLY way the admin can hand this person a group
+   key without a code. It used to race the key load against a 2.5 second timer: making the
+   first RSA key on a phone takes longer than that, the race returned null, the fallback looked
+   at an empty in-memory map, and nothing was ever written - so the account row carried no
+   memberPublicKeySpki and every add fell into the pending branch with no wrap. It now waits
+   for the identity, writes, reads the document back, and retries. */
+function sleepMs(ms){ return new Promise(r=>setTimeout(r, ms)); }
 async function publishAccountKey(){
-  try {
-    const user = auth.currentUser;
-    if(!user) return;
-    let spki = null;
+  const user = auth.currentUser;
+  if(!user) return false;
+  State.keyErrors = State.keyErrors || {};
+  for(let attempt = 0; attempt < 4; attempt++){
+    let spki = '';
     /* The account's own thread is the identity the rest of this app unwraps with, so that is
        the one that gets published: a key the admin wrapped to anything else would be a group
        this person could not open. */
     const accM = accountMembership();
     if(accM){
       try {
-        const e = await Promise.race([keysFor(accM), new Promise(r=>setTimeout(()=>r(null), 2500))]);
+        const e = await keysFor(accM);
         if(e && e.identity && e.identity.publicKeySpki) spki = e.identity.publicKeySpki;
-      } catch(_){}
+      } catch(e){
+        State.keyErrors['accountSpki'] = 'key load ' + ((e && (e.code || e.message)) || 'failed');
+      }
     }
     if(!spki){
       /* No private thread on this device: publish the one identity it does hold, which is the
@@ -2301,13 +2327,43 @@ async function publishAccountKey(){
       }
       if(found.length === 1) spki = found[0];
     }
-    if(!spki) return;
-    if(State.publishedSpki === spki) return;
-    const snap = await getDoc(doc(db, 'accounts', user.uid));
-    if(snap.exists() && snap.data().memberPublicKeySpki === spki){ State.publishedSpki = spki; return; }
-    await setDoc(doc(db, 'accounts', user.uid), { memberPublicKeySpki: spki }, { merge: true });
-    State.publishedSpki = spki;
-  } catch(e){ /* not fatal: it is retried the next time the app opens */ }
+    if(!spki){
+      State.keyErrors['accountSpki'] = 'no identity on this device';
+      await sleepMs(1500);
+      continue;
+    }
+    if(State.publishedSpki === spki){
+      try { const s0 = await getDoc(doc(db,'accounts',user.uid));
+        if(s0.exists() && s0.data().memberPublicKeySpki === spki) return true; } catch(_){}
+    }
+    try {
+      const snap = await getDoc(doc(db, 'accounts', user.uid));
+      if(snap.exists() && snap.data().memberPublicKeySpki === spki){
+        State.publishedSpki = spki; delete State.keyErrors['accountSpki']; return true;
+      }
+      await setDoc(doc(db, 'accounts', user.uid), { memberPublicKeySpki: spki }, { merge: true });
+      const back = await getDoc(doc(db, 'accounts', user.uid));
+      if(back.exists() && back.data().memberPublicKeySpki === spki){
+        State.publishedSpki = spki; delete State.keyErrors['accountSpki']; return true;
+      }
+      State.keyErrors['accountSpki'] = 'write did not land';
+    } catch(e){
+      State.keyErrors['accountSpki'] = 'write ' + ((e && (e.code || e.message)) || 'failed');
+    }
+    await sleepMs(1500);
+  }
+  if(!State.keyErrors['accountSpki']) State.keyErrors['accountSpki'] = 'no identity on this device';
+  console.warn('publishAccountKey gave up:', State.keyErrors['accountSpki']);
+  return false;
+}
+
+/* Called on every return to the app, and once a few seconds after launch: an account whose row
+   still has no key gets one without the person doing anything. */
+function ensureAccountKeyPublished(){
+  setTimeout(function(){
+    if(!State.user) return;
+    publishAccountKey().catch(function(e){ console.warn('publish retry', e && (e.code || e.message)); });
+  }, 6000);
 }
 
 /* What the admin has recorded about this account: where the private thread lives, and which
@@ -2359,11 +2415,10 @@ async function syncAccountPointers(){
     if(!user) return { added: [], removed: false };
     const snap = await getDoc(doc(db, 'accounts', user.uid));
     if(!snap.exists()) return { added: [], removed: false };
-    const res = await applyAccountPointers(snap.data() || {});
-    /* Start watching the same document: a group the admin adds (or removes) while the app is
-       open used to be invisible until the app was closed and opened again. */
-    watchAccountPointers(user.uid);
-    return res;
+    /* The document is applied here; the listener that keeps it live is started by
+       showConversations, once the restore has already succeeded. A listener must never be
+       able to fail a restore. */
+    return await applyAccountPointers(snap.data() || {});
   } catch(e){ /* offline: the next open tries again */ return { added: [], removed: false }; }
 }
 
@@ -2382,6 +2437,45 @@ function watchAccountPointers(uid){
   } catch(e){ console.warn('account listener start', e && e.code); }
 }
 
+/* The admin's add writes two documents: the membership under the group (with the key wrap) and
+   accounts/{uid}.groupIds. groupIds can land first, so a new group can be known before it can be
+   opened. Rather than give up and wait for the next account change, watch this person's own
+   member row - they may read it - and fill the group in the moment the wrap appears. A short
+   backoff poll backs the listener up in case that read is refused or the snapshot is slow. */
+function watchGroupKey(gid){
+  if(!gid || !State.user) return;
+  State.keyWatch = State.keyWatch || {};
+  if(State.keyWatch[gid]) return;
+  const uid = State.user.uid;
+  let unsub = null, stopped = false;
+  const stop = ()=>{ stopped = true; try { if(unsub) unsub(); } catch(_){} delete State.keyWatch[gid]; };
+  const tryKey = async ()=>{
+    const m = membershipFor(gid);
+    if(!m || !State.user){ stop(); return; }
+    try { await keysFor(m); } catch(_){}
+    try { await loadEpochKeys(gid); } catch(_){}
+    const e = State.keys.get(gid);
+    const have = (e && e.epochs) ? e.epochs.size : 0;
+    if(have > 0){
+      m.pending = false;
+      stop();
+      try { await refreshPendingFlags(); } catch(_){}
+      try { renderPendingNote(); } catch(_){}
+      try { await loadConversations(); } catch(_){}
+    }
+  };
+  try {
+    unsub = onSnapshot(doc(db,'groups',gid,'members',uid), ()=>{ tryKey().catch(()=>{}); }, ()=>{});
+    State.keyWatch[gid] = stop;
+  } catch(_){ State.keyWatch[gid] = stop; }
+  /* One retry, two seconds later, in case the snapshot is slow or that read was refused.
+     The listener is the mechanism; this is only a single safety net. */
+  setTimeout(function(){
+    if(stopped) return;
+    tryKey().catch(()=>{}).then(function(){ if(!stopped) stop(); });
+  }, 2000);
+}
+
 async function onAccountPointersChanged(acc){
   const res = await applyAccountPointers(acc);
   if(!res.added.length && !res.removed) return;
@@ -2392,11 +2486,17 @@ async function onAccountPointersChanged(acc){
     if(!m) continue;
     try { await keysFor(m); } catch(e){ console.warn('key for new group', e && e.code); }
     try { await loadEpochKeys(gid); } catch(_){}
+    /* Not openable yet: keep watching that one membership row until the wrap lands. */
+    watchGroupKey(gid);
   }
   try { await refreshPendingFlags(); } catch(_){}
   try { renderPendingNote(); } catch(_){}
   try { renderConversations(); } catch(_){}
   try { await loadConversations(); } catch(_){}
+  /* The list can change while a load is in flight: repaint again shortly after, and once more
+     for a slow first key read. */
+  setTimeout(function(){ try { renderConversations(); } catch(_){} }, 400);
+  setTimeout(function(){ try { loadConversations(); } catch(_){} }, 1500);
 }
 
 function upsertMembership(entry){
@@ -2427,8 +2527,32 @@ async function handleLogin(){
     const joined = await joinWithCode(code, user, State.deviceId);
     const _accountOnly = !joined.groupId;
 
+    /* The identity is created while the code is redeemed, and it has to be kept for BOTH kinds
+       of code. An account-only person has no group id to file it under, so it used to be
+       created, used for the thread, and dropped - which left publishAccountKey with nothing to
+       publish, so the admin could never wrap a group key to them. It is filed under the thread
+       id, which is exactly the id accountMembership() resolves to. */
+    State.keys.set(joined.groupId || user.uid, {
+      groupKey: joined.groupKey || null,
+      privateKey: joined.privateKey || null,
+      identity: joined.identity || null
+    });
+    if(_accountOnly){
+      /* Before publishing: publishAccountKey resolves the identity through accountMembership(),
+         which reads State.account. Setting it after the publish call was the second half of the
+         bug. */
+      State.account = {
+        uid: user.uid,
+        displayName: joined.invite.displayName || '',
+        avatar: String(joined.invite.avatar || '0'),
+        adminGroupId: joined.invite.adminGroupId || '',
+        inviteId: joined.inviteId,
+        code
+      };
+      persistSession();
+    }
+
     if(!_accountOnly){
-      State.keys.set(joined.groupId, { groupKey: joined.groupKey, privateKey: joined.privateKey, identity: joined.identity });
       loadEpochKeys(joined.groupId).catch(()=>{});
       upsertMembership({
         groupId: joined.groupId,
@@ -2483,16 +2607,7 @@ async function handleLogin(){
     State.addingCode = false;
     els.groupsSheet.classList.remove('show');
     if(_accountOnly){
-      // An account is not a group membership. The private thread lives under a group, so the
-      // account keeps the pointer to it and nothing else.
-      State.account = {
-        uid: user.uid,
-        displayName: joined.invite.displayName || '',
-        avatar: String(joined.invite.avatar || '0'),
-        adminGroupId: joined.invite.adminGroupId || '',
-        inviteId: joined.inviteId,
-        code
-      };
+      // An account is not a group membership: State.account was set before the publish above.
       persistSession();
       showConversations();
       UI.toast('الحساب جاهز. ضيف كود جروب عشان تبدأ', 'success');
@@ -2727,7 +2842,10 @@ async function keysFor(membership){
     }
     const entry = { groupKey: null, privateKey: null, identity: identity };
     State.keys.set(membership.groupId, entry);
-    loadEpochKeys(membership.groupId).catch(()=>{});
+    /* Awaited: callers read entry.epochs straight after this returns, and a fire-and-forget
+       load left it empty for a moment - which is exactly when a freshly added group was being
+       judged "pending" and hidden. */
+    await loadEpochKeys(membership.groupId).catch(()=>{});
     return entry;
   }
   let inviteSnap;
@@ -2934,61 +3052,78 @@ async function restoreSession(){
       const user = await ensureAnonymousAuth();
       State.user = user;
       State.deviceId = getDeviceId();
-      if(session.uid !== user.uid || session.deviceId !== State.deviceId){ clearSession(); return false; }
+      if(session.uid !== user.uid || session.deviceId !== State.deviceId){
+        /* The device identity changed (a cleared browser, a reinstall, a headless profile).
+           Wiping the session here is what put a working person back on a bare code screen:
+           nothing is deleted any more - the screen is painted from what we have, with a line
+           saying the private chat needs the code once more. */
+        State.keyErrors = State.keyErrors || {};
+        State.keyErrors['session'] = 'uid mismatch: saved ' + String(session.uid || '').slice(0,8) + '… vs ' + String(user.uid || '').slice(0,8) + '…';
+        State.account = session.account || State.account;
+        showConversations();
+        UI.toast('المحادثة الخاصة محتاجة الكود تاني مرة على الجهاز ده. مفيش حاجة اتمسحت.', 'info', 9000);
+        return true;
+      }
       if(await accountDeleted(user.uid)){ await forceOut(); return true; }
       State.account = session.account;
       if(State.account && State.account.codeLocked){
-        showLogin(false);
-        showError('الكود محفوظ بس مقفول على الجهاز ده. اكتبه تاني مرة واحدة، و مش هنمسح حاجة.');
+        /* Sealing is unavailable or the sealed copy would not open: keep everything and paint
+           the list instead of a bare code screen. */
+        State.keyErrors = State.keyErrors || {};
+        State.keyErrors['session'] = 'code locked on this device (seal/open failed)';
+        showConversations();
+        UI.toast('الكود محفوظ بس مقفول على الجهاز ده. المحادثة الخاصة هتطلب الكود مرة واحدة. مفيش حاجة اتمسحت.', 'info', 9000);
         return true;
       }
-      await syncAccountPointers();
-      await publishAccountKey();
+      /* Paint first for an account-only person too, then verify behind it. */
       showConversations();
+      verifyRestoredSession(user.uid).catch(function(e){ console.warn('verify account', e && (e.code || e.message)); });
       return true;
-    } catch(e){ clearSession(); return false; }
+    } catch(e){
+      /* An unknown error is not a dead code. Clearing the session here logged the person out
+         and forgot a single-use code, which is a lockout, not a retry. Keep everything. */
+      console.error('account restore failed', e && (e.code || e.message));
+      try { showConversations(); } catch(_){}
+      showError('مش قادر أحمّل حسابك دلوقتي. كل حاجة محفوظة — جرّب تاني بعد لحظة.');
+      return true;
+    }
   }
   if(!session.memberships || session.memberships.length === 0) return false;
   try {
-    UI.showLoader('جاري استعادة الجلسة');
+    /* The first paint waits on exactly two things: the saved codes, and an identity to scope
+       the reads with. Everything that needs the network runs behind the paint and corrects the
+       list and the lock as each answer lands - the person sees their conversations at once. */
     const user = await ensureAnonymousAuth();
     State.user = user;
     State.deviceId = getDeviceId();
     if(session.uid !== user.uid || session.deviceId !== State.deviceId){ clearSession(); return false; }
-    if(await accountDeleted(user.uid)){ await forceOut(); return true; }
 
-    State.memberships = session.memberships.filter(m=>m.groupId && m.inviteId && (m.code || m.codeLocked));
-    if(State.memberships.length === 0){ clearSession(); return false; }
+    /* A person whose only chat is their thread, or who was added to a group by the admin, has
+       no membership carrying an inviteId - and this filter used to empty the list, clear the
+       session and drop them on the code screen with the same uid. If there is an account, that
+       IS the session: keep it, keep the admin-added memberships, and paint. */
+    const _saved = (session.memberships || []).filter(m=>m && m.groupId);
+    State.memberships = _saved.filter(m=>m.inviteId && (m.code || m.codeLocked));
+    if(State.memberships.length === 0){
+      if(session.account){
+        State.account = session.account;
+        State.memberships = _saved.filter(m=>!m.inviteId);
+        persistSession();
+        showConversations();
+        verifyRestoredSession(user.uid).catch(function(e){ console.warn('verify account', e && (e.code || e.message)); });
+        return true;
+      }
+      clearSession(); return false;
+    }
     if(State.memberships.every(m=>!m.code)){
       showLogin(false);
       showError('الكود محفوظ بس مقفول على الجهاز ده. اكتبه تاني مرة واحدة، و مش هنمسح حاجة.');
       return true;
     }
 
-    const alive = [];
-    let restoreReadFailed = false;
-    for(const m of State.memberships){
-      try {
-        const memberSnap = await getDoc(doc(db,'groups',m.groupId,'members',user.uid));
-        if(memberSnap.exists() && memberSnap.data().codeId === m.inviteId) alive.push(m);
-      } catch(_){
-        /* The read failed, so we know nothing about this membership. Keep it. */
-        restoreReadFailed = true;
-        alive.push(m);
-      }
-    }
-    if(alive.length === 0 && !restoreReadFailed){
-      clearSession();
-      showLogin(false);
-      showError('المحادثة القديمة مش بتفتح بالكود المحفوظ. ادخل كود جديد.');
-      return false;
-    }
-    State.memberships = alive;
-    persistSession();
-    await syncAccountPointers();
-    await publishAccountKey();
-    await setActiveGroup(alive[0].groupId, { stay: true });
+    /* PAINT from what is already on the device. */
     showConversations();
+    verifyRestoredSession(user.uid).catch(function(e){ console.warn('verify session', e && (e.code || e.message)); });
     return true;
   } catch(e){
     console.error('restore failed', e);
@@ -2999,14 +3134,118 @@ async function restoreSession(){
       showError('محتاج نت عشان نفتح المحادثة. الكود محفوظ زي ما هو، جرّب تاني.');
       return false;
     }
-    clearSession();
-    showLogin(false);
-    showError('المحادثة القديمة مش بتفتح بالكود المحفوظ. ادخل كود جديد.');
-    return false;
+    /* Only a code the server says is gone ends a session. Anything else - a bad read, a
+       listener that threw, a parse - keeps the membership and the code exactly as they are. */
+    if(e && e.staleInvite){
+      clearSession();
+      showLogin(false);
+      showError('المحادثة القديمة مش بتفتح بالكود المحفوظ. ادخل كود جديد.');
+      return false;
+    }
+    console.error('restore kept the session:', e && (e.code || e.message));
+    try { showConversations(); } catch(_){}
+    showError('مش قادر أفتح المحادثة دلوقتي. الكود و الرسايل محفوظين — جرّب تاني.');
+    return true;
   } finally {
     UI.hideLoader();
   }
 }
+
+/* The checks that used to hold the first paint, now behind it. Each one corrects what is shown;
+   none of them can end a session on an unknown error. */
+async function verifyRestoredSession(uid){
+  if(!uid || !State.user) return;
+  /* 1. is this account deleted? */
+  try { if(await accountDeleted(uid)){ await forceOut(); return; } } catch(_){}
+  /* 2. are the saved memberships still real? Read each one, and only drop one the server says
+        is gone - a failed read keeps it. */
+  const kept = [];
+  let dropped = 0, readFailed = false;
+  for(const m of (State.memberships || []).slice()){
+    if(!m || !m.groupId) continue;
+    try {
+      const snap = await getDoc(doc(db,'groups',m.groupId,'members',uid));
+      if(snap.exists() && (!m.inviteId || snap.data().codeId === m.inviteId)) kept.push(m);
+      else if(!snap.exists()) dropped++;
+      else kept.push(m);
+    } catch(_){ readFailed = true; kept.push(m); }
+  }
+  if(dropped && !readFailed && kept.length !== (State.memberships || []).length){
+    State.memberships = kept;
+    persistSession();
+    try { renderConversations(); } catch(_){}
+    try { await loadConversations(); } catch(_){}
+  }
+  /* 3. the account row: which groups the admin says this person is in. */
+  try { await syncAccountPointers(); } catch(_){}
+  /* 4. publish this device's key so the admin can wrap a group key to it. */
+  try { await publishAccountKey(); } catch(_){}
+  /* 5. keys for the conversation that will open first, only if the person has not opened one. */
+  try {
+    if(!State.groupId && kept.length){
+      const first = kept[0];
+      const m = membershipFor(first.groupId);
+      if(m) { try { await keysFor(m); } catch(_){} }
+    }
+  } catch(_){}
+  try { await refreshPendingFlags(); } catch(_){}
+  try { renderPendingNote(); } catch(_){}
+  try { renderConversations(); } catch(_){}
+  try { await loadConversations(); } catch(_){}
+  ensureAccountKeyPublished();
+}
+
+/* The same facts the diagnostics sheet prints, as a plain object, readable from any screen with
+   no interaction: this is what a harness should read instead of guessing from the screen. */
+window.__dxDiag = async function(){
+  const out = {
+    build: window.__DX_VERSION || 0,
+    screen: (document.querySelector('.screen.active') || {}).id || 'none',
+    user: State.user ? String(State.user.uid).slice(0,8) + '…' : null,
+    identities: 0,
+    account: null,
+    memberships: [],
+    convs: [],
+    keyErrors: Object.assign({}, State.keyErrors || {}),
+    groups: {},
+    seal: {}
+  };
+  try {
+    for(const pair of (State.keys || new Map())){
+      const e = pair[1] || {};
+      if(e.identity && e.identity.publicKeySpki) out.identities++;
+      out.groups[pair[0]] = { epochs: (e.epochs && e.epochs.size) || 0, currentEpoch: e.currentEpoch || 0, hasIdentity: !!e.identity };
+    }
+  } catch(_){}
+  try {
+    out.convs = (State.convs || []).map(c=>({ groupId: c.groupId, tab: c.tab, name: c.name, unread: c.unread || 0 }));
+  } catch(_){}
+  try {
+    out.memberships = (State.memberships || []).map(m=>({
+      groupId: m.groupId, inviteId: m.inviteId || '', hasCode: !!m.code, codeLocked: !!m.codeLocked,
+      codeLost: !!m.codeLost, pending: !!m.pending, noCode: !!m.noCode,
+      epochsKnown: ((State.keys.get(m.groupId) || {}).epochs || { size: 0 }).size || 0
+    }));
+  } catch(_){}
+  try {
+    const a = State.account;
+    if(a){
+      out.seal.account = { hasCode: !!a.code, codeLocked: !!a.codeLocked, codeLost: !!a.codeLost, hasSealed: !!a.codeC };
+      out.account = { uid: String(a.uid || '').slice(0,8) + '…', adminGroupId: a.adminGroupId || '', inviteId: a.inviteId || '' };
+    }
+  } catch(_){}
+  try {
+    if(State.user){
+      const snap = await getDoc(doc(db,'accounts',State.user.uid));
+      out.account = Object.assign({}, out.account, {
+        exists: snap.exists(),
+        publicKey: !!(snap.exists() && snap.data().memberPublicKeySpki),
+        groupIds: snap.exists() ? (snap.data().groupIds || []) : []
+      });
+    }
+  } catch(e){ out.account = Object.assign({}, out.account, { readError: (e && e.code) || 'failed' }); }
+  return out;
+};
 
 /* ============ SUBSCRIPTIONS ============ */
 function messagesCollection(){
@@ -3139,7 +3378,11 @@ function messageKey(epoch){
   if(!entry) return null;
   if(State.tab !== 'group') return entry.privateKey;
   const n = (epoch === undefined || epoch === null) ? 0 : epoch;
-  if(!n) return entry.groupKey;
+  /* Epoch 0 has two homes: the group key that came inside a code (entry.groupKey), and the
+     wrap a person the admin added directly was given (entry.epochs.get(0)). Reading only the
+     first left every directly-added member unable to send - "مفتاح التشفير غير متاح" with the
+     text still in the box. Either one opens the group. */
+  if(!n) return entry.groupKey || (entry.epochs && entry.epochs.get(0)) || null;
   return (entry.epochs && entry.epochs.get(n)) || null;
 }
 
@@ -3151,28 +3394,45 @@ async function loadEpochKeys(groupId){
   if(!entry) return;
   entry.epochs = entry.epochs || new Map();
   if(entry.groupKey) entry.epochs.set(0, entry.groupKey);
+  State.keyErrors = State.keyErrors || {};
   try {
     const gSnap = await getDoc(doc(db, 'groups', groupId));
     entry.currentEpoch = (gSnap.exists() && gSnap.data().keyEpoch) || 0;
   } catch(_){ entry.currentEpoch = entry.currentEpoch || 0; }
+  let listed = [];
   try {
     const snap = await getDocs(collection(db, 'groups', groupId, 'epochs'));
-    /* n > 0 for everyone; n = 0 only for a person who joined without a code, whose base key
-       arrives as a wrap instead of inside an invite. */
-    const nums = snap.docs.map(d=>parseInt(d.id, 10))
-      .filter(n=>Number.isInteger(n) && (n > 0 || !entry.groupKey))
-      .sort((a, b)=>a - b);
-    for(const n of nums){
-      if(entry.epochs.has(n)) continue;
-      if(!entry.identity || !entry.identity.privateKey) continue;
-      try {
-        const own = await getDoc(doc(db, 'groups', groupId, 'epochs', String(n), 'keys', State.user.uid));
-        if(!own.exists() || !own.data().wrap) continue;
-        const k = await Crypto.unwrapKeyFromMember(own.data().wrap, entry.identity.privateKey);
-        entry.epochs.set(n, k);
-      } catch(_){}
+    listed = snap.docs.map(d=>parseInt(d.id, 10)).filter(n=>Number.isInteger(n));
+  } catch(_){ listed = []; }
+  /* Epoch 0 is the key the group was created with. Its wrap lives in the invite for a person
+     who joined by code, and in epochs/0/keys/{uid} for one the admin added directly - but there
+     is NO epochs/0 document to list, because a group only gets epoch documents when its key is
+     rotated. Enumerating the collection therefore skipped epoch 0 entirely and the admin's wrap
+     was never read. Ask for it by name instead. */
+  const nums = listed.filter(n=>n > 0 || !entry.groupKey).sort((a,b)=>a - b);
+  if(!entry.groupKey && nums.indexOf(0) === -1) nums.unshift(0);
+  for(const n of nums){
+    if(entry.epochs.has(n)) continue;
+    if(!entry.identity || !entry.identity.privateKey) continue;
+    let own = null;
+    try { own = await getDoc(doc(db, 'groups', groupId, 'epochs', String(n), 'keys', State.user.uid)); }
+    catch(e){
+      /* A refused read is not "no wrap": keep why, so diagnostics can say it. */
+      State.keyErrors[groupId + ':' + n] = 'read ' + ((e && (e.code || e.message)) || 'failed');
+      continue;
     }
-  } catch(_){}
+    if(!own.exists() || !own.data().wrap) continue;
+    try {
+      const k = await Crypto.unwrapKeyFromMember(own.data().wrap, entry.identity.privateKey);
+      entry.epochs.set(n, k);
+      delete State.keyErrors[groupId + ':' + n];
+    } catch(e){
+      /* The wrap is there but does not open with this device's key - a different key was used.
+         That is a different problem from "no wrap", and it must be tellable apart. */
+      State.keyErrors[groupId + ':' + n] = 'unwrap ' + ((e && (e.message || e)) || 'failed');
+      console.warn('epoch unwrap failed', groupId, n, e && (e.message || e));
+    }
+  }
   await selfEnrolEpochs(groupId);
 }
 
@@ -3831,7 +4091,11 @@ async function deleteSeenAdminMessages(){
 
 /* ============ CHAT LIST ============ */
 State.convs = [];
-State.convFilter = 'private';
+/* The chips markup ships "الكل" as the active chip, so the data must start on 'all' too.
+   Starting on 'private' drew only the thread with the admin and hid every group row - the
+   account, the membership and the key were all correct, and the list simply filtered them
+   out. */
+State.convFilter = 'all';
 State.convQuery = '';
 
 // Arabic-Indic digits everywhere the app shows a number or a time.
@@ -4008,6 +4272,7 @@ document.addEventListener('visibilitychange', function(){
 document.addEventListener('visibilitychange', async function(){
   if(document.visibilityState !== 'visible' || !State.user) return;
   try { await openPendingChat(); } catch(_){}
+  try { publishAccountKey(); } catch(_){}
   try {
     const res = await syncAccountPointers();
     if(res && res.added && res.added.length){
@@ -4016,6 +4281,7 @@ document.addEventListener('visibilitychange', async function(){
         if(!m) continue;
         try { await keysFor(m); } catch(_){}
         try { await loadEpochKeys(gid); } catch(_){}
+        watchGroupKey(gid);
       }
     }
     await refreshPendingFlags();
@@ -4172,7 +4438,7 @@ async function loadConversations(){
   if(!State.user || !State.memberships) return;
   /* One load at a time: a second switch while a load is in flight must not start another
      set of reads for the same list. */
-  if(State._loadingConvs) return;
+  if(State._loadingConvs){ State._convsDirty = true; return; }
   State._loadingConvs = true;
   try {
   if(!(State.convs || []).length) skeletonList(els.convList, 6);
@@ -4188,10 +4454,29 @@ async function loadConversations(){
   for(const m of State.memberships){
     /* A group the admin added them to has no private thread of its own: its key arrived as a
        wrap, and the chat with the admin lives in the account's host group. */
-    if(!m.noCode) rows.push(await conversationFor(m, 'private'));
-    /* Nothing is wrapped for this person yet: hold the row until the key lands. */
+    if(!m.noCode){
+      try { rows.push(await conversationFor(m, 'private')); }
+      catch(e){ console.warn('conv private', m.groupId, e && (e.code || e.message)); }
+    }
+    /* Nothing is wrapped for this person yet: try the key once more right here, because the
+       flag may have been set while the wrap was still being written, and only then hold it. */
+    if(m.pending){
+      try { await keysFor(m); await loadEpochKeys(m.groupId); } catch(_){}
+      const e = State.keys.get(m.groupId);
+      if((e && e.epochs && e.epochs.size) || !m.pending) m.pending = false;
+    }
     if(m.pending) continue;
-    rows.push(await conversationFor(m, 'group'));
+    /* One membership that fails to build must never empty the list: draw the row from what we
+       already know and let the details fill in. */
+    try {
+      rows.push(await conversationFor(m, 'group'));
+    } catch(e){
+      State.keyErrors = State.keyErrors || {};
+      State.keyErrors['conv:' + m.groupId] = (e && (e.code || e.message)) || 'failed';
+      console.warn('conv group', m.groupId, e && (e.code || e.message));
+      rows.push({ groupId: m.groupId, tab: 'group', name: m.groupName || 'جروب', adminName: '',
+                  lastText: '', lastTime: null, unread: 0, avatar: m.avatar || '0' });
+    }
   }
   rows.sort((a,b)=>{
     const ta = a.lastTime && a.lastTime.toMillis ? a.lastTime.toMillis() : 0;
@@ -4236,7 +4521,15 @@ async function loadConversations(){
   }
   renderConversations();
   renderPendingNote();
-  } finally { State._loadingConvs = false; }
+  } finally {
+    State._loadingConvs = false;
+    /* Something changed the list while this load was running: run once more so the paint is
+       never left showing the rows from before the change. */
+    if(State._convsDirty){
+      State._convsDirty = false;
+      setTimeout(function(){ try { loadConversations(); } catch(_){} }, 120);
+    }
+  }
 }
 
 /* Switching tabs is a filter over data we already have: draw it now, refresh in the
@@ -4335,6 +4628,9 @@ async function openConversation(groupId, tab){
 }
 
 function showConversations(){
+  /* Started here, after a restore has returned: the account listener keeps groupIds live so a
+     group the admin adds appears without a relaunch, but it can no longer break a restore. */
+  try { if(State.user && State.accountWatched !== State.user.uid) watchAccountPointers(State.user.uid); } catch(_){}
   UI.showScreen('list-screen');
   if((State.convs || []).length) renderListFromCache();
   else loadConversations();
@@ -4978,11 +5274,42 @@ body.dx-offline-pad{padding-bottom:38px}
 <script>
 /* Surface the stack of an unhandled rejection in the on-screen box, so a failing path names itself. */
 window.addEventListener('unhandledrejection', function(e){
+  /* The box this writes to did not exist in the page at all, so a rejected promise was shown
+     nowhere. It is created here, small and at the bottom: one line, dismissible, and the whole
+     text in the console and on the title for whoever reads a screenshot. */
   var box = document.getElementById('dx-errbox');
-  if(!box) return;
+  if(!box){
+    box = document.createElement('div');
+    box.id = 'dx-errbox';
+    box.setAttribute('role', 'status');
+    box.style.cssText = 'position:fixed;bottom:10px;inset-inline:10px;z-index:2147483000;display:none;'
+      + 'background:rgba(120,20,20,.94);color:#fff;font-size:11.5px;line-height:1.5;padding:6px 10px;'
+      + 'border-radius:10px;max-height:64px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;'
+      + 'box-shadow:0 6px 18px rgba(0,0,0,.28);text-align:start;';
+    document.body.appendChild(box);
+  }
   var r = e.reason || {};
-  var txt = String(r.stack || r.message || r).split('\n').slice(0,4).join(' | ');
-  box.textContent = 'PROMISE: ' + txt;
+  var full = String(r.stack || r.message || r).split('\n').filter(Boolean).join(' | ');
+  /* The box is evidence, not a wall over the app: one short line, the whole text on the title
+     and in the console, and a close button so it can never be the only thing he sees. */
+  try { console.error('PROMISE:', full); } catch(_){}
+  var span = box.querySelector('.dx-errbox-t');
+  if(!span){
+    box.textContent = '';
+    span = document.createElement('span');
+    span.className = 'dx-errbox-t';
+    box.appendChild(span);
+    var x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'dx-errbox-x';
+    x.textContent = '×';
+    x.setAttribute('aria-label', 'إغلاق');
+    x.style.cssText = 'background:none;border:0;color:inherit;font:inherit;font-size:15px;line-height:1;padding:0 4px;margin-inline-start:6px;cursor:pointer';
+    x.addEventListener('click', function(){ box.style.display = 'none'; });
+    box.appendChild(x);
+  }
+  box.title = full;
+  span.textContent = 'PROMISE: ' + full.slice(0, 110) + (full.length > 110 ? '…' : '');
   box.style.display = 'block';
 });
 </script><script>
@@ -5010,6 +5337,29 @@ window.addEventListener('unhandledrejection', function(e){
       var ln = State.lastNotify;
       lines.push('last attempt: ' + (ln ? (new Date(ln.at).toLocaleTimeString('ar-EG') + ' · ' + ln.title + (ln.error ? ' · ERROR ' + ln.error : '')) : 'none since launch'));
       lines.push('app build: ' + (window.__DX_VERSION || '?'));
+      lines.push('session: ' + (State.keyErrors && State.keyErrors.session ? State.keyErrors.session : 'ok'));
+      var _a = State.account;
+      if(_a) lines.push('saved code: ' + (_a.code ? 'open' : (_a.codeC ? 'sealed' : 'none')) + (_a.codeLocked ? ' (locked)' : '') + (_a.codeLost ? ' (seal failed)' : ''));
+      var ke = State.keyErrors || {};
+      var kes = Object.keys(ke);
+      lines.push('key errors: ' + (kes.length ? kes.length + ' -> ' + kes.map(function(k){ return k + ' = ' + ke[k]; }).join(' | ') : 'none'));
+      var ep = [];
+      for(const pair of (State.keys || new Map())){
+        const gid = pair[0], e = pair[1] || {};
+        ep.push(gid + ': epochs ' + ((e.epochs && e.epochs.size) || 0) + ', current ' + (e.currentEpoch || 0) + (e.identity ? '' : ', NO IDENTITY'));
+      }
+      lines.push('group keys: ' + (ep.length ? ep.join(' | ') : 'none'));
+      var ids = 0;
+      for(const pair of (State.keys || new Map())){ const e = pair[1] || {}; if(e.identity && e.identity.publicKeySpki) ids++; }
+      lines.push('identities on this device: ' + ids);
+      try {
+        if(State.user){
+          const accSnap = await getDoc(doc(db,'accounts',State.user.uid));
+          lines.push('account row public key: ' + (accSnap.exists() ? (accSnap.data().memberPublicKeySpki ? 'YES' : 'NO') : 'NO ACCOUNT DOC'));
+          lines.push('account row groups: ' + (accSnap.exists() ? JSON.stringify(accSnap.data().groupIds || []) : '-'));
+        }
+      } catch(e){ lines.push('account row: read failed ' + ((e && e.code) || '')); }
+      lines.push('memberships: ' + (State.memberships || []).map(function(m){ return m.groupId + (m.noCode ? '(added)' : '(code)') + (m.pending ? ' PENDING' : ''); }).join(', '));
     } catch(e){ lines.push('diagnostics error: ' + (e && (e.message || e))); }
     await DXUI.alert({ title: 'تشخيص الإشعارات', body: lines.join('\n'), ok: 'تمام' });
   });
