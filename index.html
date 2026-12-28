@@ -950,7 +950,7 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
 </style>
 <script>document.documentElement.setAttribute('data-theme','dark');</script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<script>window.__DX_VERSION = 28;</script>
+<script>window.__DX_VERSION = 29;</script>
 <style id="dx-av-picker-css">
 .dx-my-av{width:42px;height:42px;flex:0 0 42px;border-radius:50%;padding:0;border:1px solid rgba(255,255,255,.14);
   background:#15181A;display:grid;place-items:center;overflow:hidden;cursor:pointer}
@@ -1614,7 +1614,7 @@ function nameWords(name){
 }
 function initialsOf(name){
   const parts = nameWords(name);
-  if(!parts.length) return '?';
+  if(!parts.length) return '';
   const a = parts[0][0] || '';
   const b = parts[1] ? parts[1][0] : '';
   return (a + b).toUpperCase();
@@ -1623,7 +1623,7 @@ function initialsOf(name){
 /* ============ SIGILS (geometric, deterministic from the name) ============ */
 function hashName(name){
   let h = 0;
-  const s = String(name || '?');
+  const s = String(name || '');
   for(let i=0;i<s.length;i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   return h;
 }
@@ -1653,7 +1653,9 @@ function sigilSVG(name, avatarId, size, isGroup){
     return '<img class="dx-av-img" src="' + _set[Number(_id)] + '" alt="" width="' + sz + '" height="' + sz
       + '" decoding="async" style="width:' + sz + 'px;height:' + sz + 'px;border-radius:50%;object-fit:cover;display:block">';
   }
-  const label = String(name || '').trim().charAt(0) || '؟';
+  /* Never a question mark as a person: a group without a name shows ج, a person without one
+     shows ع. A question mark reads as "unknown/broken" and that is not what an avatar means. */
+  const label = String(name || '').trim().charAt(0) || (isGroup ? 'ج' : 'ع');
   const body = isGroup
     ? '<g fill="none" stroke="rgba(255,255,255,.92)" stroke-width="1.7"><circle cx="18.5" cy="24" r="7.2"/><circle cx="29.5" cy="24" r="7.2"/></g>'
     : '<text x="24" y="25" text-anchor="middle" dominant-baseline="middle" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="21" font-weight="700" fill="rgba(255,255,255,.92)">' + escapeHtml(label) + '</text>';
@@ -2382,6 +2384,7 @@ async function handleLogin(){
       if(!accExists) accPayload.createdAt = serverTimestamp();
       await setDoc(accRef, accPayload, { merge: true });
       await publishAccountKey();
+      await ensureOwnThread(inviteId, joined.invite);
     } catch(e){
       console.warn('account row:', e.code);
       UI.toast('الحساب اتعمل بس اسمه مش اتسجل عند الأدمن. الاسم لازم حرفين على الأقل.', 'error');
@@ -2450,15 +2453,82 @@ function staleInvite(msg){
   return e;
 }
 
-/* The admin's private thread physically lives under a group, but an account is not a member
-   of it. This turns the saved account pointer into the membership-shaped object the thread
-   needs, without putting a fake membership in the list. */
+/* ============ THREADS ============
+   A person's private chat with the admin is its own document at threads/{uid}: no group above
+   it and no group field inside it. That is what stops an account being tied to a group's life,
+   and why deleting a group can no longer strand anybody.
+
+   Until an existing person's thread has been copied across by the admin's migration, the old
+   home under a group is still read, so nothing disappears on the day this ships. Nothing is
+   written there any more. */
+function threadIdNow(){
+  return (State.user && State.user.uid) ? State.user.uid : '';
+}
+function pmCol(sub){
+  const uid = threadIdNow();
+  if(State.privateLegacy && State.privateHost) return collection(db, 'groups', State.privateHost, 'members', uid, sub);
+  return collection(db, 'threads', uid, sub);
+}
+function pmDoc(sub, id){
+  const uid = threadIdNow();
+  if(State.privateLegacy && State.privateHost) return doc(db, 'groups', State.privateHost, 'members', uid, sub, id);
+  return doc(db, 'threads', uid, sub, id);
+}
+/* Whether this person's thread exists yet, and where the old copy of it lived. */
+async function threadState(){
+  const uid = threadIdNow();
+  State.privateLegacy = false;
+  State.threadDoc = null;
+  if(!uid) return;
+  try {
+    const snap = await getDoc(doc(db, 'threads', uid));
+    if(snap.exists()){ State.threadDoc = snap.data() || {}; return; }
+  } catch(e){
+    if(e && e.code === 'permission-denied') State.threadError = 'permission-denied';
+    return;
+  }
+  /* No thread yet: read the old place, and only the old place, until the migration copies it. */
+  State.privateLegacy = !!(State.privateHost);
+}
+/* Every person gets one thread the moment they redeem a code: threads/{uid}, with no group in it.
+   If an older copy of their chat still lives under a group, this does nothing and leaves it to
+   the migration, so a returning person never lands in an empty conversation. */
+async function ensureOwnThread(codeId, invite){
+  const uid = threadIdNow();
+  if(!uid) return;
+  const ref = doc(db, 'threads', uid);
+  try { const snap = await getDoc(ref); if(snap.exists()) return; } catch(_){ return; }
+  const host = String((invite && invite.adminGroupId) || '');
+  if(host){
+    try {
+      const old = await getDocs(query(collection(db, 'groups', host, 'members', uid, 'messages'), limit(1)));
+      if(!old.empty) return;
+    } catch(_){}
+  }
+  try {
+    await setDoc(ref, {
+      v: 2,
+      kind: 'dm',
+      memberUid: uid,
+      memberName: String((invite && invite.displayName) || ''),
+      avatar: String((invite && invite.avatar) || '0'),
+      codeId: codeId || '',
+      createdAt: serverTimestamp()
+    });
+    State.privateLegacy = false;
+  } catch(e){ /* the admin's migration can create it later; nothing is lost */ }
+}
+
+/* The account's own thread, as the membership-shaped object the rest of the app passes around. */
 function accountMembership(groupId){
   const a = State.account;
-  if(!a || !a.adminGroupId || !a.inviteId || !a.code) return null;
-  if(groupId && groupId !== a.adminGroupId) return null;
-  return { groupId: a.adminGroupId, inviteId: a.inviteId, code: a.code, groupName: '',
-           displayName: a.displayName || '', avatar: a.avatar || '0', accountOnly: true };
+  if(!a || !a.inviteId || !a.code) return null;
+  const tid = a.uid || threadIdNow();
+  if(!tid) return null;
+  if(groupId && groupId !== tid) return null;
+  return { groupId: tid, threadId: tid, threadHost: a.adminGroupId || '', inviteId: a.inviteId,
+           code: a.code, groupName: '', displayName: a.displayName || '', avatar: a.avatar || '0',
+           accountOnly: true };
 }
 function membershipFor(groupId){
   return State.memberships.find(m=>m.groupId === groupId) || accountMembership(groupId) || null;
@@ -2572,10 +2642,17 @@ async function setActiveGroup(groupId, opts){
     return;
   }
   let group = { name: membership.groupName || 'الجروب' };
-  try {
-    const snap = await getDoc(doc(db, 'groups', gid));
-    if(snap.exists()) group = snap.data();
-  } catch(_){}
+  if(State.tab === 'private'){
+    /* The private chat is its own document now; the group is only where the old copy lived. */
+    State.privateHost = membership.threadHost || membership.groupId || '';
+    await threadState();
+    if(State.threadDoc) group = { name: group.name, adminDisplayName: State.threadDoc.adminDisplayName || '' };
+  } else {
+    try {
+      const snap = await getDoc(doc(db, 'groups', gid));
+      if(snap.exists()) group = snap.data();
+    } catch(_){}
+  }
   if(State.groupId !== gid) return;
   State.group = group;
   els.seg.querySelectorAll('.seg-btn').forEach(b=>b.classList.toggle('active', b.dataset.tab === 'private'));
@@ -2759,7 +2836,7 @@ async function restoreSession(){
 /* ============ SUBSCRIPTIONS ============ */
 function messagesCollection(){
   if(State.tab === 'group') return collection(db, 'groups', State.groupId, 'messages');
-  return collection(db, 'groups', State.groupId, 'members', State.user.uid, 'messages');
+  return pmCol('messages');
 }
 
 function subscribeToGroupMeta(){
@@ -3104,7 +3181,7 @@ async function toggleReaction(msgId){
   if(!key){ UI.toast('مفتاح التشفير غير متاح', 'error'); return; }
   const ref = State.tab === 'group'
     ? doc(db,'groups',State.groupId,'messages',msgId)
-    : doc(db,'groups',State.groupId,'members',State.user.uid,'messages',msgId);
+    : pmDoc('messages', msgId);
   const el = document.querySelector('[data-msg-id="' + msgId + '"]');
   const chip = el ? el.querySelector('.msg-react-row') : null;
   const had = !!(chip && chip.textContent.trim());
@@ -3237,7 +3314,7 @@ function escapeHtml(s){
 
 async function markAsSeen(msgId){
   try {
-    await updateDoc(doc(db,'groups',State.groupId,'members',State.user.uid,'messages',msgId), { seen: true, seenAt: serverTimestamp() });
+    await updateDoc(pmDoc('messages', msgId), { seen: true, seenAt: serverTimestamp() });
   } catch(e){ console.warn('markAsSeen failed:', e.code); }
 }
 
@@ -3259,7 +3336,7 @@ async function markThreadSeen(){
   const isGroup = State.tab === 'group';
   const ref = isGroup
     ? collection(db,'groups',State.groupId,'messages')
-    : collection(db,'groups',State.groupId,'members',State.user.uid,'messages');
+    : pmCol('messages');
   let snap;
   try { snap = await getDocs(query(ref, orderBy('sentAt','desc'), limit(60))); } catch(e){ console.warn('markThreadSeen read', e.code); return 0; }
   const batch = writeBatch(db);
@@ -3353,10 +3430,10 @@ async function deleteOwnMessage(msgId){
   try {
     const liveRef = State.tab === 'group'
       ? doc(db,'groups',State.groupId,'messages',msgId)
-      : doc(db,'groups',State.groupId,'members',State.user.uid,'messages',msgId);
+      : pmDoc('messages', msgId);
     const archiveRef = State.tab === 'group'
       ? doc(db,'groups',State.groupId,'deleted',msgId)
-      : doc(db,'groups',State.groupId,'members',State.user.uid,'deleted',msgId);
+      : pmDoc('deleted', msgId);
     const snap = await getDoc(liveRef);
     if(!snap.exists()) return;
     const d = snap.data();
@@ -3502,7 +3579,7 @@ async function handleSend(){
 async function deleteSeenAdminMessages(){
   try {
     const q = query(
-      collection(db,'groups',State.groupId,'members',State.user.uid,'messages'),
+      pmCol('messages'),
       where('sender','==','admin'), where('seen','==',true)
     );
     const snap = await getDocs(q);
@@ -3511,7 +3588,7 @@ async function deleteSeenAdminMessages(){
       const el = document.querySelector(`[data-msg-id="${d.id}"]`);
       if(el){ Particles.dissolve(el); el.classList.add('dissolving'); setTimeout(()=>el.remove(), 650); }
       State.renderedIds.delete(d.id);
-      tasks.push(deleteDoc(doc(db,'groups',State.groupId,'members',State.user.uid,'messages',d.id)));
+      tasks.push(deleteDoc(pmDoc('messages', d.id)));
     });
     await Promise.all(tasks);
   } catch(e){
@@ -3566,7 +3643,7 @@ function fmtClock(ts){
 
 function convInitials(name){
   const parts = nameWords(name);
-  if(!parts.length) return '؟';
+  if(!parts.length) return '';
   if(parts.length === 1) return parts[0].charAt(0);
   return parts[0].charAt(0) + parts[1].charAt(0);
 }
@@ -3579,11 +3656,23 @@ async function conversationFor(m, tab){
   if(_hit && (Date.now() - _hit.at) < 20000) return _hit.conv;
   const conv = { groupId: m.groupId, tab: kind, name: m.groupName || 'جروب', adminName: '', lastText: '', lastTime: null, unread: 0, avatar: m.avatar || '0' };
   try {
-    const groupSnap = await getDoc(doc(db,'groups',m.groupId));
-    if(groupSnap.exists()){
-      const g = groupSnap.data();
-      conv.adminName = g.adminDisplayName || '';
-      if(g.name) conv.name = g.name;
+    if(kind === 'private'){
+      State.privateHost = m.threadHost || (State.account && State.account.adminGroupId) || m.groupId || '';
+      await threadState();
+      if(State.threadDoc){
+        conv.adminName = State.threadDoc.adminDisplayName || '';
+      } else if(State.privateHost){
+        /* not copied across yet: the old host still has it */
+        const gSnap = await getDoc(doc(db,'groups',State.privateHost));
+        if(gSnap.exists()) conv.adminName = (gSnap.data()||{}).adminDisplayName || '';
+      }
+    } else {
+      const groupSnap = await getDoc(doc(db,'groups',m.groupId));
+      if(groupSnap.exists()){
+        const g = groupSnap.data();
+        conv.adminName = g.adminDisplayName || '';
+        if(g.name) conv.name = g.name;
+      }
     }
   } catch(_){}
   if(kind === 'private') conv.name = conv.adminName || 'المشرف';
@@ -3591,7 +3680,7 @@ async function conversationFor(m, tab){
     const keys = await keysFor(m);
     const ref = kind === 'group'
       ? collection(db,'groups',m.groupId,'messages')
-      : collection(db,'groups',m.groupId,'members',State.user.uid,'messages');
+      : pmCol('messages');
     /* The newest thirty is all the row needs: the last message and whether anything is
        unread. Downloading the whole collection per row per render is what made the list slow. */
     const snap = await getDocs(query(ref, orderBy('sentAt','desc'), limit(30)));
@@ -3675,7 +3764,7 @@ function startNotifyWatchers(){
     const adminName = conv.adminName || 'الإدارة';
     const gName = m.groupName || 'جروب';
     watchCollection('p:' + m.groupId,
-      collection(db,'groups',m.groupId,'members',State.user.uid,'messages'),
+      pmCol('messages'),
       function(){ return 'رسالة جديدة من ' + adminName; });
     if(!m.accountOnly){
       watchCollection('g:' + m.groupId,
