@@ -950,7 +950,7 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
 </style>
 <script>document.documentElement.setAttribute('data-theme','dark');</script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<script>window.__DX_VERSION = 25;</script>
+<script>window.__DX_VERSION = 26;</script>
 <style id="dx-av-picker-css">
 .dx-my-av{width:42px;height:42px;flex:0 0 42px;border-radius:50%;padding:0;border:1px solid rgba(255,255,255,.14);
   background:#15181A;display:grid;place-items:center;overflow:hidden;cursor:pointer}
@@ -2242,6 +2242,49 @@ async function ensureIdentity(inviteId, groupId, codeKey, invite){
   return { publicKeySpki: pair.publicKeySpki, privateKey };
 }
 
+/* The admin can only put this person in a group if it knows the public half of their key:
+   that is what the group key is wrapped to, and to nobody else. The private half never
+   leaves the device, wrapped by the code. */
+async function publishAccountKey(){
+  try {
+    const user = auth.currentUser;
+    if(!user) return;
+    let spki = null;
+    for(const entry of State.keys.values()){
+      if(entry && entry.identity && entry.identity.publicKeySpki){ spki = entry.identity.publicKeySpki; break; }
+    }
+    if(!spki) return;
+    await setDoc(doc(db, 'accounts', user.uid), { memberPublicKeySpki: spki }, { merge: true });
+  } catch(e){ /* not fatal: it is retried the next time the app opens */ }
+}
+
+/* What the admin has recorded about this account: where the private thread lives, and which
+   groups the person is in. Both are read from the account row, which the person may read. */
+async function syncAccountPointers(){
+  try {
+    const user = auth.currentUser;
+    if(!user) return;
+    const snap = await getDoc(doc(db, 'accounts', user.uid));
+    if(!snap.exists()) return;
+    const acc = snap.data() || {};
+    if(acc.privateGroupId && State.account && !State.account.adminGroupId){
+      State.account.adminGroupId = acc.privateGroupId;
+      persistSession();
+    }
+    const ids = Array.isArray(acc.groupIds) ? acc.groupIds : [];
+    let added = false;
+    for(const gid of ids){
+      if(!gid) continue;
+      if((State.memberships || []).some(m=>m.groupId === gid)) continue;
+      const host = State.account && State.account.adminGroupId;
+      if(host && gid === host) continue;   /* the private thread is not a membership */
+      State.memberships.push({ groupId: gid, inviteId: '', code: '', joinedAt: Date.now(), groupName: '', noCode: true });
+      added = true;
+    }
+    if(added) persistSession();
+  } catch(e){ /* offline: the next open tries again */ }
+}
+
 function upsertMembership(entry){
   const i = State.memberships.findIndex(m=>m.groupId === entry.groupId);
   if(i >= 0) State.memberships[i] = entry; else State.memberships.push(entry);
@@ -2298,11 +2341,13 @@ async function handleLogin(){
       };
       if(!accExists) accPayload.createdAt = serverTimestamp();
       await setDoc(accRef, accPayload, { merge: true });
+      await publishAccountKey();
     } catch(e){
       console.warn('account row:', e.code);
       UI.toast('الحساب اتعمل بس اسمه مش اتسجل عند الأدمن. الاسم لازم حرفين على الأقل.', 'error');
     }
 
+    await syncAccountPointers();
     State.addingCode = false;
     els.groupsSheet.classList.remove('show');
     if(_accountOnly){
@@ -2382,6 +2427,20 @@ function membershipFor(groupId){
 async function keysFor(membership){
   const cached = State.keys.get(membership.groupId);
   if(cached) return cached;
+  /* A group the admin added this person to directly has no code behind it. Its key arrives
+     as a wrap for this person's own public key, under the group's epochs, so there is no
+     invite to read here - only the identity that already exists for the account. */
+  if(membership && membership.noCode){
+    let identity = null;
+    const accM = accountMembership();
+    if(accM && accM.groupId !== membership.groupId){
+      try { const e = await keysFor(accM); identity = e && e.identity; } catch(_){}
+    }
+    const entry = { groupKey: null, privateKey: null, identity: identity };
+    State.keys.set(membership.groupId, entry);
+    loadEpochKeys(membership.groupId).catch(()=>{});
+    return entry;
+  }
   let inviteSnap;
   try {
     inviteSnap = await getDoc(doc(db, 'invites', membership.inviteId));
@@ -2575,6 +2634,8 @@ async function restoreSession(){
         showError('الكود محفوظ بس مقفول على الجهاز ده. اكتبه تاني مرة واحدة، و مش هنمسح حاجة.');
         return true;
       }
+      await syncAccountPointers();
+      await publishAccountKey();
       showConversations();
       return true;
     } catch(e){ clearSession(); return false; }
@@ -2616,6 +2677,8 @@ async function restoreSession(){
     }
     State.memberships = alive;
     persistSession();
+    await syncAccountPointers();
+    await publishAccountKey();
     await setActiveGroup(alive[0].groupId, { stay: true });
     showConversations();
     return true;
@@ -2755,7 +2818,11 @@ async function loadEpochKeys(groupId){
   } catch(_){ entry.currentEpoch = entry.currentEpoch || 0; }
   try {
     const snap = await getDocs(collection(db, 'groups', groupId, 'epochs'));
-    const nums = snap.docs.map(d=>parseInt(d.id, 10)).filter(n=>Number.isInteger(n) && n > 0).sort((a, b)=>a - b);
+    /* n > 0 for everyone; n = 0 only for a person who joined without a code, whose base key
+       arrives as a wrap instead of inside an invite. */
+    const nums = snap.docs.map(d=>parseInt(d.id, 10))
+      .filter(n=>Number.isInteger(n) && (n > 0 || !entry.groupKey))
+      .sort((a, b)=>a - b);
     for(const n of nums){
       if(entry.epochs.has(n)) continue;
       if(!entry.identity || !entry.identity.privateKey) continue;
@@ -3621,13 +3688,18 @@ async function loadConversations(){
   try {
   if(!(State.convs || []).length) skeletonList(els.convList, 6);
   const rows = [];
-  for(const m of State.memberships){
-    rows.push(await conversationFor(m, 'private'));
-    rows.push(await conversationFor(m, 'group'));
-  }
+  /* The private thread with the admin comes first, so the one-per-person rule below keeps
+     the thread that actually holds the messages (the account's host group), not a group the
+     person was added to later. */
   const _accM = accountMembership();
   if(_accM && !State.memberships.some(m=>m.groupId === _accM.groupId)){
     rows.push(await conversationFor(_accM, 'private'));
+  }
+  for(const m of State.memberships){
+    /* A group the admin added them to has no private thread of its own: its key arrived as a
+       wrap, and the chat with the admin lives in the account's host group. */
+    if(!m.noCode) rows.push(await conversationFor(m, 'private'));
+    rows.push(await conversationFor(m, 'group'));
   }
   rows.sort((a,b)=>{
     const ta = a.lastTime && a.lastTime.toMillis ? a.lastTime.toMillis() : 0;
