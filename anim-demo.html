@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>DEXTER — أنيميشن</title>
+<style>
+  :root{
+    --bg:#0B0B0C; --panel:#141416; --line:rgba(255,255,255,.09);
+    --red:#F00000; --red2:#FF3B3B; --ink:#F4F4F5; --dim:#9A9A9E;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Kufi Arabic",sans-serif}
+  .wrap{max-width:520px;margin:0 auto;padding:18px 16px 40px}
+  h1{font-size:17px;font-weight:800;margin:6px 0 2px}
+  .sub{color:var(--dim);font-size:12.5px;margin:0 0 16px;line-height:1.6}
+  .stage{position:relative;height:300px;border:1px solid var(--line);border-radius:22px;
+    background:linear-gradient(180deg,#101012,#0B0B0C);overflow:hidden;display:flex;
+    align-items:flex-end;justify-content:center;padding:16px}
+  .hint{position:absolute;inset:auto 0 10px 0;text-align:center;color:#5A5A5E;font-size:11.5px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 0}
+  button{font:inherit;font-size:13px;font-weight:700;color:var(--ink);background:#1A1A1D;
+    border:1px solid var(--line);border-radius:14px;padding:12px 10px;cursor:pointer;
+    transition:transform .12s ease,background .2s ease,border-color .2s ease}
+  button:active{transform:scale(.97);background:#222}
+  button.on{border-color:rgba(240,0,0,.5);background:rgba(240,0,0,.10);color:#fff}
+  /* ---------- 1 bubble entrance ---------- */
+  .bubble{max-width:78%;background:#1C1C20;border:1px solid var(--line);border-radius:18px;
+    border-bottom-right-radius:6px;padding:11px 14px;font-size:14px;line-height:1.5;
+    opacity:0;transform:translateY(14px) scale(.96)}
+  .bubble.in{animation:bubbleIn .42s cubic-bezier(.2,.9,.2,1) forwards}
+  @keyframes bubbleIn{
+    0%{opacity:0;transform:translateY(14px) scale(.96)}
+    60%{opacity:1;transform:translateY(-2px) scale(1.01)}
+    100%{opacity:1;transform:translateY(0) scale(1)}
+  }
+  /* ---------- 2 hearts burst ---------- */
+  .sender{position:relative;display:flex;align-items:center;gap:10px}
+  .sendbtn{width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,var(--red),#C40000);
+    display:grid;place-items:center;box-shadow:0 6px 22px rgba(240,0,0,.35);border:0}
+  .sendbtn svg{width:22px;height:22px;color:#fff;transform:translateX(1px)}
+  .heart{position:absolute;left:50%;top:50%;font-size:15px;pointer-events:none;
+    animation:heartUp .9s ease-out forwards}
+  @keyframes heartUp{
+    0%{opacity:1;transform:translate(-50%,-50%) scale(.6)}
+    100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% - 120px)) scale(1.25) rotate(var(--rot))}
+  }
+  .ring{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;
+    border:2px solid rgba(255,59,59,.55);transform:translate(-50%,-50%) scale(.8);
+    animation:ringOut .6s ease-out forwards;pointer-events:none}
+  @keyframes ringOut{to{opacity:0;transform:translate(-50%,-50%) scale(2.1)}}
+  /* ---------- 3 typing ---------- */
+  .typing{display:flex;gap:5px;align-items:center;background:#1C1C20;border:1px solid var(--line);
+    border-radius:18px;border-bottom-right-radius:6px;padding:14px 18px}
+  .typing span{width:7px;height:7px;border-radius:50%;background:var(--red2);opacity:.5;
+    animation:bounce 1.2s ease-in-out infinite}
+  .typing span:nth-child(2){animation-delay:.15s}
+  .typing span:nth-child(3){animation-delay:.3s}
+  @keyframes bounce{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-5px);opacity:1}}
+  /* ---------- 4 glyph delete ---------- */
+  .del{max-width:78%;background:#1C1C20;border:1px solid var(--line);border-radius:18px;
+    padding:11px 14px;font-size:14px;line-height:1.5;transition:opacity .2s,transform .26s,max-height .26s,padding .26s,border-width .26s}
+  .del.gone{opacity:0;transform:scale(.96);max-height:0;padding-top:0;padding-bottom:0;border-width:0}
+  /* ---------- 5 swipe to delete ---------- */
+  .swipe-wrap{width:100%;display:flex;justify-content:flex-start;position:relative}
+  .swipe{max-width:78%;background:#1C1C20;border:1px solid var(--line);border-radius:18px;
+    padding:11px 14px;font-size:14px;touch-action:none;user-select:none;
+    transition:transform .25s cubic-bezier(.2,.9,.2,1),opacity .25s}
+  .trash{position:absolute;inset-inline-start:6px;top:50%;transform:translateY(-50%) scale(.7);
+    color:#FF5A5A;opacity:0;transition:opacity .2s,transform .2s}
+  /* ---------- 6 fingerprint ---------- */
+  .lock{position:absolute;inset:0;display:grid;place-items:center;background:#0B0B0C;opacity:0;pointer-events:none;transition:opacity .3s}
+  .lock.on{opacity:1;pointer-events:auto}
+  .fp{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;
+    border:2px solid rgba(255,255,255,.14);position:relative}
+  .fp svg{width:44px;height:44px;color:#EDEDEF;opacity:.9}
+  .fp.scan::after{content:"";position:absolute;inset:-2px;border-radius:50%;
+    border:2px solid var(--red2);animation:scan 1s ease-out infinite}
+  @keyframes scan{0%{transform:scale(.9);opacity:.9}100%{transform:scale(1.25);opacity:0}}
+  .lock .word{margin-top:16px;font-size:12.5px;color:var(--dim)}
+  /* ---------- 7 screen transition ---------- */
+  .screens{position:absolute;inset:0;overflow:hidden}
+  .screen{position:absolute;inset:0;padding:16px;transition:transform .38s cubic-bezier(.2,.9,.2,1),opacity .38s}
+  .s1{background:#0F0F11}
+  .s2{background:#0B0B0C;transform:translateX(-100%)}
+  .s2.show{transform:translateX(0)}
+  .s1.hide{transform:translateX(102%);opacity:.6}
+  .row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .av{width:38px;height:38px;border-radius:50%;background:#1C1C20;display:grid;place-items:center;color:#9A9A9E;font-size:13px}
+  .nm{font-size:13.5px}
+  .ms{font-size:11.5px;color:#8A8A8E;margin-top:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>أنيميشن التطبيق</h1>
+  <p class="sub">دوس على أي زرار و شوف الأنيميشن في الشاشة فوق. قولي أرقام اللي عجبك و أنا أحطهم في التطبيق.</p>
+
+  <div class="stage" id="stage">
+    <div class="hint" id="hint">اختار أنيميشن من تحت</div>
+  </div>
+
+  <div class="grid">
+    <button data-a="bubble">١ · دخول الرسالة</button>
+    <button data-a="hearts">٢ · قلوب عند الإرسال</button>
+    <button data-a="typing">٣ · مؤشر كتابة</button>
+    <button data-a="del">٤ · حذف بتفكيك</button>
+    <button data-a="swipe">٥ · سحب لتحذف</button>
+    <button data-a="lock">٦ · قفل ببصمة</button>
+    <button data-a="trans" style="grid-column:1/-1">٧ · الانتقال بين الشاشات</button>
+  </div>
+</div>
+
+<script>
+const stage = document.getElementById('stage');
+const hint  = document.getElementById('hint');
+const GLYPHS = '▚▞░▒▓#%&@$/\\|';
+let timers = [];
+const clearAll = ()=>{ timers.forEach(clearTimeout); timers=[]; stage.querySelectorAll(':scope > *:not(.hint)').forEach(n=>n.remove());
+  const l=stage.querySelector('.lock'); if(l) l.remove(); };
+
+function say(t){ hint.textContent = t; }
+
+document.querySelectorAll('button[data-a]').forEach(b=>{
+  b.addEventListener('click', ()=>{
+    document.querySelectorAll('button[data-a]').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on');
+    const a = b.dataset.a;
+    clearAll();
+    if(a==='bubble') bubbleDemo();
+    if(a==='hearts') heartsDemo();
+    if(a==='typing') typingDemo();
+    if(a==='del')    delDemo();
+    if(a==='swipe')  swipeDemo();
+    if(a==='lock')   lockDemo();
+    if(a==='trans')  transDemo();
+  });
+});
+
+/* 1 */
+function bubbleDemo(){
+  say('الرسالة بتنزل من تحت و تنبض نبضة خفيفة');
+  const d = document.createElement('div');
+  d.className = 'bubble'; d.textContent = 'السلام عليكم، وصلت؟';
+  stage.appendChild(d);
+  requestAnimationFrame(()=>d.classList.add('in'));
+}
+/* 2 */
+function heartsDemo(){
+  say('قلوب بتطلع من زرار الإرسال');
+  const holder = document.createElement('div');
+  holder.className = 'sender';
+  holder.innerHTML = '<button class="sendbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg></button>';
+  stage.appendChild(holder);
+  const btn = holder.querySelector('.sendbtn');
+  for(let i=0;i<9;i++){
+    const h = document.createElement('div');
+    h.className='heart';
+    h.textContent = i%3===0 ? '❤️' : (i%3===1 ? '💛' : '🤍');
+    h.style.setProperty('--dx', (Math.random()*120-60).toFixed(0)+'px');
+    h.style.setProperty('--rot', (Math.random()*60-30).toFixed(0)+'deg');
+    h.style.animationDelay = (i*35)+'ms';
+    btn.appendChild(h);
+    timers.push(setTimeout(()=>h.remove(), 1200+i*35));
+  }
+  const r = document.createElement('div'); r.className='ring'; btn.appendChild(r);
+  timers.push(setTimeout(()=>r.remove(),700));
+  timers.push(setTimeout(()=>{ const b=document.createElement('div'); b.className='bubble'; b.textContent='اترسلت ❤️';
+    stage.appendChild(b); requestAnimationFrame(()=>b.classList.add('in')); }, 620));
+}
+/* 3 */
+function typingDemo(){
+  say('النقط بتتنفس، و أول ما توقف بتختفي');
+  const t = document.createElement('div');
+  t.className='typing'; t.innerHTML='<span></span><span></span><span></span>';
+  stage.appendChild(t);
+  timers.push(setTimeout(()=>{ t.style.transition='opacity .3s,transform .3s'; t.style.opacity='0'; t.style.transform='scale(.96)'; }, 2600));
+  timers.push(setTimeout(()=>t.remove(), 3000));
+}
+/* 4 */
+function delDemo(){
+  say('الحروف بتتفكك و الرسالة بتنطوي');
+  const d = document.createElement('div');
+  d.className='del'; const text='هي الرسالة دي هتتشال';
+  d.textContent = text; stage.appendChild(d);
+  let n=0;
+  const iv = setInterval(()=>{
+    n++;
+    d.textContent = text.split('').map(ch=> ch===' ' ? ' ' : GLYPHS[Math.floor(Math.random()*GLYPHS.length)]).join('');
+    if(n>7){ clearInterval(iv); d.textContent = text; d.classList.add('gone'); timers.push(setTimeout(()=>d.remove(),400)); }
+  }, 45);
+  timers.push(setTimeout(()=>clearInterval(iv), 2000));
+}
+/* 5 */
+function swipeDemo(){
+  say('اسحب الرسالة لليمين، و تسيبها تروح');
+  const w = document.createElement('div'); w.className='swipe-wrap';
+  w.innerHTML = '<div class="trash">🗑</div><div class="swipe">جرب تسحبني 👉</div>';
+  stage.appendChild(w);
+  const el = w.querySelector('.swipe'), tr = w.querySelector('.trash');
+  let x0=null, dx=0, on=false;
+  el.addEventListener('pointerdown', e=>{ x0=e.clientX; el.style.transition='none'; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', e=>{
+    if(x0===null) return;
+    dx = Math.max(0, Math.min(160, e.clientX - x0));
+    on = dx>80;
+    el.style.transform = 'translateX('+dx+'px) rotate('+(dx*0.02)+'deg)';
+    tr.style.opacity = on ? '1':'0';
+    tr.style.transform = 'translateY(-50%) scale('+(on?1:.7)+')';
+  });
+  el.addEventListener('pointerup', ()=>{
+    el.style.transition='transform .25s cubic-bezier(.2,.9,.2,1),opacity .25s';
+    if(on){ el.style.transform='translateX(180px) rotate(6deg)'; el.style.opacity='0';
+      timers.push(setTimeout(()=>{ el.textContent='اتشالت'; el.style.opacity='1'; el.style.transform='none'; tr.style.opacity='0'; }, 600)); }
+    else { el.style.transform='none'; tr.style.opacity='0'; }
+    x0=null; dx=0; on=false;
+  });
+}
+/* 6 */
+function lockDemo(){
+  say('البصمة بتنور و الشاشة بتتفتح');
+  const l = document.createElement('div'); l.className='lock';
+  l.innerHTML = '<div style="display:grid;place-items:center"><div class="fp scan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 4c-3.9 0-7 3.1-7 7v2"/><path d="M12 4c3.9 0 7 3.1 7 7v3"/><path d="M8 12v3a4 4 0 0 0 8 0v-3"/><path d="M12 8a3 3 0 0 1 3 3v4"/></svg></div><div class="word">لمس البصمة</div></div>';
+  stage.appendChild(l);
+  requestAnimationFrame(()=>l.classList.add('on'));
+  timers.push(setTimeout(()=>{ l.querySelector('.fp').classList.remove('scan'); l.querySelector('.word').textContent='اتفتح'; }, 1400));
+  timers.push(setTimeout(()=>{ l.style.opacity='0'; }, 2000));
+  timers.push(setTimeout(()=>l.remove(), 2400));
+}
+/* 7 */
+function transDemo(){
+  say('القايمة بتخرج و المحادثة تدخل من الجنب');
+  const s = document.createElement('div'); s.className='screens';
+  s.innerHTML =
+    '<div class="screen s1"><div class="row"><div class="av">م</div><div><div class="nm">المشرف</div><div class="ms">اضغط تفتح المحادثة</div></div></div>'+
+    '<div class="row"><div class="av">ج</div><div><div class="nm">جروب تجربة</div><div class="ms">لا رسائل بعد</div></div></div></div>'+
+    '<div class="screen s2"><div class="row" style="border:0"><div class="av">م</div><div><div class="nm">المشرف</div><div class="ms">متصل</div></div></div>'+
+    '<div style="margin-top:22px"><div class="bubble in" style="opacity:1;transform:none">أهلا 👋</div></div></div>';
+  stage.appendChild(s);
+  const a=s.querySelector('.s1'), b=s.querySelector('.s2');
+  timers.push(setTimeout(()=>{ a.classList.add('hide'); b.classList.add('show'); }, 700));
+  timers.push(setTimeout(()=>{ b.classList.remove('show'); a.classList.remove('hide'); }, 2600));
+  timers.push(setTimeout(()=>s.remove(), 3300));
+}
+</script>
+</body>
+</html>
