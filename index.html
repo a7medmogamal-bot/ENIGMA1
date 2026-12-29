@@ -950,7 +950,7 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
 </style>
 <script>document.documentElement.setAttribute('data-theme','dark');</script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<script>window.__DX_VERSION = 32;</script>
+<script>window.__DX_VERSION = 34;</script>
 <style id="dx-av-picker-css">
 .dx-my-av{width:42px;height:42px;flex:0 0 42px;border-radius:50%;padding:0;border:1px solid rgba(255,255,255,.14);
   background:#15181A;display:grid;place-items:center;overflow:hidden;cursor:pointer}
@@ -1144,7 +1144,20 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
     <div id="groups-list"></div>
     <div class="sheet-item" id="add-code-btn"><span class="sheet-item-label">+ إضافة كود جروب تاني</span></div>
     <div class="sheet-item" id="dx-diag"><span class="sheet-item-label">تشخيص الإشعارات</span></div>
+    <div class="sheet-item" id="dx-applock-row"><span class="sheet-item-label">قفل التطبيق</span><span class="sheet-item-meta" id="dx-applock-state" style="opacity:.55;font-size:12px"></span></div>
     <div class="sheet-item" id="groups-close"><span class="sheet-item-label">إغلاق</span></div>
+  </div>
+</div>
+
+<div class="sheet-overlay" id="dx-applock-sheet">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title">قفل التطبيق</div>
+    <div class="sheet-sub" style="opacity:.6;font-size:12px;padding:0 20px 10px">القفل بيشتغل مرة واحدة كل ما تفتح التطبيق من الأول، ومش بيسأل تاني لما ترجع من الخلفية.</div>
+    <div class="sheet-item" id="dx-lock-none"><span class="sheet-item-label">بدون قفل</span><span class="sheet-item-meta" data-pick="none"></span></div>
+    <div class="sheet-item" id="dx-lock-bio"><span class="sheet-item-label">بصمة</span><span class="sheet-item-meta" data-pick="bio"></span></div>
+    <div class="sheet-item" id="dx-lock-cred"><span class="sheet-item-label">باسورد الجهاز</span><span class="sheet-item-meta" data-pick="cred"></span></div>
+    <div class="sheet-item" id="dx-applock-close"><span class="sheet-item-label">إغلاق</span></div>
   </div>
 </div>
 
@@ -2479,7 +2492,7 @@ async function syncAccountPointers(){
         if(await adoptOwnMemberships()){
           res.added = res.added || [];
           try { renderConversations(); } catch(_){}
-          try { loadConversations(); } catch(_){}
+          loadConversations().catch(()=>{});
         }
       } catch(_){}
     }
@@ -2600,7 +2613,7 @@ async function onAccountPointersChanged(acc){
   /* The list can change while a load is in flight: repaint again shortly after, and once more
      for a slow first key read. */
   setTimeout(function(){ try { renderConversations(); } catch(_){} }, 400);
-  setTimeout(function(){ try { loadConversations(); } catch(_){} }, 1500);
+  setTimeout(function(){ loadConversations().catch(()=>{}); }, 1500);
 }
 
 function upsertMembership(entry){
@@ -4063,21 +4076,57 @@ function hideChatMenu(){
   more.addEventListener('click', (e)=>{ e.stopPropagation(); menu.classList.toggle('show'); });
   document.addEventListener('click', (e)=>{ if(!menu.contains(e.target) && e.target !== more) hideChatMenu(); });
 })();
-function geoOnce(){
-  return new Promise((resolve, reject)=>{
-    const plugin = (window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Geolocation) || null;
-    if(plugin && plugin.getCurrentPosition){
-      plugin.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000 })
-        .then(p=>resolve(p)).catch(reject);
-      return;
-    }
-    if(!navigator.geolocation){ reject(new Error('no-geo')); return; }
+/* Why a location failed, in words that point at the real cause. A denied permission, a device
+   that cannot see the sky and a call that ran out of time are three different problems, and
+   they used to share one sentence: «معرفتش». The code rides along so a screenshot is enough. */
+function geoCode(e){
+  const c = e && (e.code !== undefined ? e.code : (e.message || ''));
+  return String(c === undefined || c === null ? '' : c);
+}
+function geoMessage(e){
+  const c = geoCode(e);
+  const denied = c === '1' || /denied|permission|not authorized/i.test(String((e && e.message) || ''));
+  if(denied) return 'لازم تسمح للتطبيق باللوكيشن من إعدادات الموبايل، وبعدها جرّب تاني.';
+  if(c === '2') return 'الجهاز مش قادر يحدد مكانك دلوقتي — جرّب قريب من الشباك أو بره، وجرّب تاني.';
+  if(c === '3') return 'اللوكيشن خد وقت أطول من المتوقع. جرّب تاني.';
+  return 'معرفت أجيب اللوكيشن (' + (c || 'unknown') + ')، جرّب تاني.';
+}
+/* One fix, in the order that works on each surface: the native plugin when the app is installed
+   (it asks for the Android permission itself), then the browser. A high-accuracy attempt that
+   runs out of time is retried once without it, because indoors that is the usual outcome. */
+async function geoOnce(){
+  const plugin = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation) || null;
+  let pluginErr = null;
+  if(plugin && plugin.getCurrentPosition){
+    try {
+      if(plugin.requestPermissions){
+        const st = await plugin.requestPermissions({ permissions: ['location'] });
+        if(st && st.location && st.location !== 'granted' && st.location !== 'prompt'){
+          const err = new Error('permission denied'); err.code = 1; throw err;
+        }
+      }
+      return await plugin.getCurrentPosition({ enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    } catch(e){ pluginErr = e; }
+  }
+  if(!navigator.geolocation){
+    if(pluginErr) throw pluginErr;
+    const err = new Error('no geolocation on this device'); err.code = 2; throw err;
+  }
+  const ask = (opts)=> new Promise((resolve, reject)=>{
     navigator.geolocation.getCurrentPosition(
       p=>resolve({ coords: { latitude: p.coords.latitude, longitude: p.coords.longitude } }),
-      e=>reject(e),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+      reject, opts);
   });
+  try {
+    return await ask({ enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  } catch(e){
+    const c = geoCode(e);
+    if(c === '3' || c === '2'){
+      try { return await ask({ enableHighAccuracy: false, timeout: 20000, maximumAge: 300000 }); } catch(e2){ throw e2; }
+    }
+    if(pluginErr && (c === '' || c === '2')) throw pluginErr;
+    throw e;
+  }
 }
 async function sendLocation(){
   if(State.tab !== 'private'){ UI.toast('اللوكيشن في المحادثة الخاصة بس', 'info'); return; }
@@ -4092,16 +4141,14 @@ async function sendLocation(){
   try {
     pos = await geoOnce();
   } catch(e){
-    const denied = e && (e.code === 1 || e.code === '1' || /denied|permission/i.test(String(e.message || e)));
-    UI.toast(denied
-      ? 'لازم تسمح للتطبيق باللوكيشن من إعدادات الموبايل، وبعدها جرّب تاني.'
-      : 'معرفتش أجيب اللوكيشن، جرّب تاني.', 'error');
+    console.warn('location', e && (e.code || e.message));
+    UI.toast(geoMessage(e), 'error', 9000);
     return;
   }
   const lat = pos && pos.coords ? Number(pos.coords.latitude) : NaN;
   const lng = pos && pos.coords ? Number(pos.coords.longitude) : NaN;
   if(!isFinite(lat) || !isFinite(lng)){
-    UI.toast('معرفتش أجيب اللوكيشن، جرّب تاني.', 'error');
+    UI.toast('وصل مكان من غير إحداثيات — جرّب تاني.', 'error', 9000);
     return;
   }
   els.composer.value = 'https://www.google.com/maps?q=' + lat.toFixed(6) + ',' + lng.toFixed(6);
@@ -4388,7 +4435,7 @@ document.addEventListener('visibilitychange', function(){
 document.addEventListener('visibilitychange', async function(){
   if(document.visibilityState !== 'visible' || !State.user) return;
   try { await openPendingChat(); } catch(_){}
-  try { publishAccountKey(); } catch(_){}
+  publishAccountKey().catch(function(e){ State.keyErrors = State.keyErrors || {}; State.keyErrors['accountSpki'] = 'publish: ' + ((e && (e.code || e.message)) || 'failed'); });
   try {
     const res = await syncAccountPointers();
     if(res && res.added && res.added.length){
@@ -4614,7 +4661,7 @@ async function loadConversations(){
   try { startNotifyWatchers(); } catch(err){ console.error('notify watchers failed:', err && (err.stack || err.message || err)); }
   try{
     var DN = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DexterNotify;
-    if(DN){ DN.start({}); try{ DN.requestPermission && DN.requestPermission(); }catch(_){} DN.setUnread({ count: unreadPrivate + unreadGroups, from: (unreadPrivate + unreadGroups) ? String(State.lastMsgFrom || '') : '', chat: (unreadPrivate + unreadGroups) ? String(State.lastMsgChat || '') : '' }); try{ openPendingChat(); }catch(_){} }
+    if(DN){ DN.start({}); try{ DN.requestPermission && DN.requestPermission(); }catch(_){} DN.setUnread({ count: unreadPrivate + unreadGroups, from: (unreadPrivate + unreadGroups) ? String(State.lastMsgFrom || '') : '', chat: (unreadPrivate + unreadGroups) ? String(State.lastMsgChat || '') : '' }); openPendingChat().catch(()=>{}); }
   }catch(e){}
   const visible = (State.convs||[]).filter(c => State.convFilter === 'groups' ? c.tab === 'group' : (State.convFilter === 'private' ? c.tab === 'private' : true));
   const totalUnread = visible.reduce((n,c)=>n + (c.unread ? 1 : 0), 0);
@@ -4643,7 +4690,7 @@ async function loadConversations(){
        never left showing the rows from before the change. */
     if(State._convsDirty){
       State._convsDirty = false;
-      setTimeout(function(){ try { loadConversations(); } catch(_){} }, 120);
+      setTimeout(function(){ loadConversations().catch(()=>{}); }, 120);
     }
   }
 }
@@ -4659,7 +4706,7 @@ function scheduleConvRefresh(){
   if(State._loadingConvs) return;
   if(now - (State._convRefreshAt || 0) < 10000) return;
   State._convRefreshAt = now;
-  setTimeout(function(){ try { loadConversations(); } catch(_){} }, 0);
+  setTimeout(function(){ loadConversations().catch(()=>{}); }, 0);
 }
 
 function renderConversations(){
@@ -4893,7 +4940,7 @@ async function chooseAvatar(i){
 }
 document.addEventListener('click', function(e){
   if(e.target.closest('#dx-my-av')){
-    try { renderAvatarPickerSheet(); } catch(_){}
+    renderAvatarPickerSheet().catch(()=>{});
     const s = document.getElementById('av-sheet'); if(s) s.classList.add('show'); return;
   }
   if(e.target.closest('#av-close')){ const s = document.getElementById('av-sheet'); if(s) s.classList.remove('show'); }
@@ -5108,77 +5155,129 @@ body.dx-offline-pad{padding-bottom:38px}
   </div>
 </div>
 <script>
+/* The lock is the DEVICE's own authentication: BiometricPrompt through the native AppLock plugin,
+   with the phone's PIN/pattern/password behind it. The app stores no secret and there is no app
+   password. Two rules from Bo: it is optional and chosen in settings, and it appears once per
+   cold start - never again when the app comes back from the background. */
 (function(){
   var lock = document.getElementById('dx-lock'); if(!lock) return;
   var bioBtn = document.getElementById('dx-lock-bio');
-  var escBtn = document.getElementById('dx-lock-esc');
-  var hasPassScreen = !!document.getElementById('unlock-pass');
-  var armed = false;
+  var titleEl = lock.querySelector('.dx-lock-title');
+  var sheet = document.getElementById('dx-applock-sheet');
+  var rowState = document.getElementById('dx-applock-state');
+  var row = document.getElementById('dx-applock-row');
+  var KEY = 'dx_applock';
+  var MODES = { none: 'بدون قفل', bio: 'بصمة', cred: 'باسورد الجهاز' };
+  /* Set when this process has passed the gate. A cold start begins with it false; coming back
+     from the background does not touch it, which is what makes a resume silent. */
+  var unlocked = false;
+  /* This script is not the app's module, so it has no UI object: it writes its own toast with
+     the same markup the app uses. A lock setting that cannot explain a refusal is worse than
+     none. */
+  function toast(msg, type, duration){
+    try {
+      var host = document.getElementById('toast-container');
+      if(!host) return;
+      var el = document.createElement('div');
+      el.className = 'toast ' + (type || 'info');
+      el.innerHTML = '<span></span>';
+      el.firstChild.textContent = String(msg);
+      host.appendChild(el);
+      setTimeout(function(){ el.classList.add('out'); setTimeout(function(){ el.remove(); }, 300); }, duration || 3200);
+    } catch(e){}
+  }
   function plugin(){
     var C = window.Capacitor;
     return (C && C.Plugins && C.Plugins.AppLock) ? C.Plugins.AppLock : null;
   }
-  function show(){
-    lock.classList.add('on'); lock.setAttribute('aria-hidden','false');
+  function pref(){
+    try { var v = localStorage.getItem(KEY); return (v === 'bio' || v === 'cred') ? v : 'none'; }
+    catch(e){ return 'none'; }
   }
-  function hide(){
-    lock.classList.remove('on'); lock.setAttribute('aria-hidden','true');
-  }
-  async function attempt(allowCredential){
-    var p = plugin();
-    if(!p){ hide(); return; }
-    try{
-      var r = await p.authenticate({ title: 'فتح DEXTER', allowCredential: !!allowCredential });
-      if(r && r.ok){ hide(); } else { show(); }
-    }catch(e){ show(); }
-  }
-  function lockNow(){ show(); attempt(!hasPassScreen); }
-  var offer = document.getElementById('dx-bio-offer');
-  function offerDone(){ try{ localStorage.setItem('dx_bio_offer','done'); }catch(e){} }
-  function hideOffer(){ if(offer){ offer.classList.remove('on'); offer.setAttribute('aria-hidden','true'); } }
-  function maybeOffer(){
-    if(!offer || !plugin()) return;
-    var seen = false;
-    try{ seen = localStorage.getItem('dx_bio_offer') === 'done'; }catch(e){}
-    if(seen) return;
-    offer.classList.add('on'); offer.setAttribute('aria-hidden','false');
-  }
-  var yes = document.getElementById('dx-bio-yes');
-  var no = document.getElementById('dx-bio-no');
-  yes && yes.addEventListener('click', async function(){
-    var p = plugin();
-    if(!p){ offerDone(); hideOffer(); return; }
-    try{
-      var r = await p.authenticate({ title: 'تأكيد البصمة', allowCredential: true });
-      if(r && r.ok){ offerDone(); hideOffer(); }
-    }catch(e){}
-  });
-  no && no.addEventListener('click', function(){ offerDone(); hideOffer(); });
-  var listScreen = document.getElementById('list-screen');
-  if(listScreen){
-    new MutationObserver(function(){
-      if(listScreen.classList.contains('active')) setTimeout(maybeOffer, 400);
-    }).observe(listScreen, {attributes:true, attributeFilter:['class']});
-  }
-  bioBtn && bioBtn.addEventListener('click', function(){ attempt(!hasPassScreen); });
-  escBtn && escBtn.addEventListener('click', function(){
-    if(hasPassScreen){ hide(); }
-    else { attempt(true); }
-  });
-  window.__dxLock = { show: show, hide: hide, attempt: attempt, lockNow: lockNow };
-  function hasSession(){ return !!(window.State && window.State.user); }
-  setTimeout(function(){ if(hasSession()) lockNow(); }, 600);
-  document.addEventListener('visibilitychange', function(){
-    if(document.visibilityState === 'hidden'){ armed = true; }
-    else if(armed){ armed = false; if(hasSession()) lockNow(); }
-  });
-  var C = window.Capacitor;
-  if(C && C.Plugins && C.Plugins.App && C.Plugins.App.addListener){
-    C.Plugins.App.addListener('appStateChange', function(s){
-      if(!s.isActive){ armed = true; }
-      else if(armed){ armed = false; if(hasSession()) lockNow(); }
+  function paintState(){
+    var mode = pref();
+    if(rowState) rowState.textContent = MODES[mode] || '';
+    ['none','bio','cred'].forEach(function(k){
+      var el = document.getElementById('dx-lock-' + k);
+      if(!el) return;
+      var mark = el.querySelector('[data-pick]');
+      if(mark) mark.textContent = (k === mode) ? '✓' : '';
+      el.classList.toggle('current', k === mode);
     });
+    if(titleEl) titleEl.textContent = mode === 'cred' ? 'التطبيق مقفول — افتح بباسورد الجهاز' : 'التطبيق مقفول';
   }
+  function show(){ lock.classList.add('on'); lock.setAttribute('aria-hidden','false'); }
+  function hide(){ lock.classList.remove('on'); lock.setAttribute('aria-hidden','true'); }
+  function hasSession(){ return !!(window.State && window.State.user); }
+  async function authenticate(mode){
+    var p = plugin();
+    if(!p) return false;
+    try {
+      var r = await p.authenticate({ title: 'افتح DEXTER', allowCredential: mode === 'cred' });
+      return !!(r && r.ok);
+    } catch(e){ return false; }
+  }
+  /* The one gate: cold start only. Nothing here is attached to visibility or app state, so a
+     resume cannot re-lock; the flag is only ever set, never cleared, for the life of the process. */
+  async function gate(){
+    if(unlocked) return;
+    var mode = pref();
+    if(mode === 'none'){ unlocked = true; hide(); return; }
+    if(!plugin()){ unlocked = true; hide(); return; }   /* browser: no device prompt exists there */
+    show();
+    if(await authenticate(mode)){ unlocked = true; hide(); }
+    else { show(); }
+  }
+  async function canUse(mode){
+    var p = plugin();
+    if(!p) return { ok: false, why: 'القفل بيشتغل في تطبيق الأندرويد بس، مش في المتصفح.' };
+    try {
+      var a = await p.available();
+      if(mode === 'bio' && !(a && a.biometric))
+        return { ok: false, why: 'الموبايل مفيش عليه بصمة متسجلة. سجّل بصمة من إعدادات الجهاز الأول، وبعدين اختارها هنا.' };
+      if(mode === 'cred' && !(a && a.deviceCredential))
+        return { ok: false, why: 'الموبايل مفيش عليه قفل شاشة (باسورد أو PIN أو نمط). حطّه من إعدادات الجهاز الأول، وبعدين اختاره هنا.' };
+      return { ok: true };
+    } catch(e){
+      return { ok: false, why: 'مش قادر أتأكد من قفل الجهاز (' + ((e && (e.code || e.message)) || 'خطأ') + ')' };
+    }
+  }
+  function closeSheet(){ if(sheet) sheet.classList.remove('show'); }
+  async function choose(mode){
+    if(mode === 'none'){
+      try { localStorage.setItem(KEY, 'none'); } catch(e){}
+      paintState(); closeSheet();
+      toast('القفل اتقفل', 'success', 4000);
+      return;
+    }
+    var ok = await canUse(mode);
+    if(!ok.ok){ toast(ok.why, 'error', 11000); return; }
+    /* Prove it once before saving: a setting that cannot actually authenticate is a fake lock. */
+    var passed = await authenticate(mode);
+    if(!passed){ toast('مقدرتش أتأكد من القفل، الإعداد ماتغيرش.', 'error', 9000); return; }
+    try { localStorage.setItem(KEY, mode); } catch(e){}
+    unlocked = true;   /* the person just authenticated; do not ask twice in the same process */
+    paintState(); closeSheet();
+    toast('القفل اتشغل: ' + MODES[mode], 'success', 5000);
+  }
+  if(row) row.addEventListener('click', function(){ paintState(); if(sheet) sheet.classList.add('show'); });
+  ['none','bio','cred'].forEach(function(k){
+    var el = document.getElementById('dx-lock-' + k);
+    if(el) el.addEventListener('click', function(){ choose(k); });
+  });
+  var closeEl = document.getElementById('dx-applock-close');
+  if(closeEl) closeEl.addEventListener('click', closeSheet);
+  bioBtn && bioBtn.addEventListener('click', function(){ gate(); });
+  paintState();
+  /* Wait for the session before gating, so a fresh launch cannot show the lock over the login
+     screen, and cannot skip it either once the session is there. */
+  var tries = 0;
+  (function waitSession(){
+    if(hasSession()){ gate(); return; }
+    if(++tries > 60) return;
+    setTimeout(waitSession, 250);
+  })();
+  window.__dxLock = { show: show, hide: hide, gate: gate, pref: pref, choose: choose, unlocked: function(){ return unlocked; } };
 })();
 </script>
 
