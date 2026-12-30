@@ -950,7 +950,7 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
 </style>
 <script>document.documentElement.setAttribute('data-theme','dark');</script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<script>window.__DX_VERSION = 34;</script>
+<script>window.__DX_VERSION = 35;</script>
 <style id="dx-av-picker-css">
 .dx-my-av{width:42px;height:42px;flex:0 0 42px;border-radius:50%;padding:0;border:1px solid rgba(255,255,255,.14);
   background:#15181A;display:grid;place-items:center;overflow:hidden;cursor:pointer}
@@ -1135,6 +1135,31 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
   </section>
 </div>
 
+<style>
+/* ---- animations Bo picked: 1 bubble entrance, 3 typing, 4 glyph delete, 5 swipe delete,
+   7 screen transition. Values are the ones from his own demo. ---- */
+.msg.dx-in{animation:dxBubbleIn .42s cubic-bezier(.2,.9,.2,1) both}
+@keyframes dxBubbleIn{
+  0%{opacity:0;transform:translateY(14px) scale(.96)}
+  60%{opacity:1;transform:translateY(-2px) scale(1.01)}
+  100%{opacity:1;transform:translateY(0) scale(1)}
+}
+.dx-typing{display:flex;gap:5px;align-items:center;padding:6px 14px;opacity:.9}
+.dx-typing span{width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.5;animation:dxBounce 1.2s ease-in-out infinite}
+.dx-typing span:nth-child(2){animation-delay:.15s}
+.dx-typing span:nth-child(3){animation-delay:.3s}
+@keyframes dxBounce{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-5px);opacity:1}}
+.msg.dx-gone{opacity:0;transform:scale(.96);max-height:0;padding-top:0;padding-bottom:0;border-width:0;transition:opacity .2s,transform .26s,max-height .26s,padding .26s,border-width .26s}
+.msg.dx-swipe-out{transition:transform .25s cubic-bezier(.2,.9,.2,1),opacity .25s;transform:translateX(-180px) rotate(-6deg)!important;opacity:0}
+.msg .dx-tick{display:inline-flex;align-items:center;margin-inline-start:5px;opacity:.75;vertical-align:-2px}
+.msg .dx-tick.read{color:#3B82F6;opacity:1}
+.msg .dx-tick svg{width:15px;height:13px}
+#chat-screen.active{animation:dxScreenIn .34s cubic-bezier(.2,.9,.2,1) both}
+@keyframes dxScreenIn{from{opacity:.4;transform:translateX(-16px)}to{opacity:1;transform:none}}
+#list-screen.active{animation:dxScreenBack .3s cubic-bezier(.2,.9,.2,1) both}
+@keyframes dxScreenBack{from{opacity:.5;transform:translateX(14px)}to{opacity:1;transform:none}}
+</style>
+
 <div id="toast-container"></div>
 
 <div class="sheet-overlay" id="groups-sheet">
@@ -1144,8 +1169,21 @@ html[data-theme="dark"] .composer input,html[data-theme="dark"] .composer textar
     <div id="groups-list"></div>
     <div class="sheet-item" id="add-code-btn"><span class="sheet-item-label">+ إضافة كود جروب تاني</span></div>
     <div class="sheet-item" id="dx-diag"><span class="sheet-item-label">تشخيص الإشعارات</span></div>
+    <div class="sheet-item" id="dx-delstyle-row"><span class="sheet-item-label">طريقة حذف الرسالة</span><span class="sheet-item-meta" id="dx-delstyle-state" style="opacity:.55;font-size:12px"></span></div>
     <div class="sheet-item" id="dx-applock-row"><span class="sheet-item-label">قفل التطبيق</span><span class="sheet-item-meta" id="dx-applock-state" style="opacity:.55;font-size:12px"></span></div>
     <div class="sheet-item" id="groups-close"><span class="sheet-item-label">إغلاق</span></div>
+  </div>
+</div>
+
+<div class="sheet-overlay" id="dx-delstyle-sheet">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title">طريقة حذف الرسالة</div>
+    <div class="sheet-sub" style="opacity:.6;font-size:12px;padding:0 20px 10px">الحذف بيشتغل على رسايلك انت بس. السحب بيحذف لليسار، والسحب لليمين بيفضل للرد.</div>
+    <div class="sheet-item" id="dx-del-swipe"><span class="sheet-item-label">بالسحب</span><span class="sheet-item-meta" data-pick="swipe"></span></div>
+    <div class="sheet-item" id="dx-del-button"><span class="sheet-item-label">بالزرار</span><span class="sheet-item-meta" data-pick="button"></span></div>
+    <div class="sheet-item" id="dx-del-both"><span class="sheet-item-label">الاتنين</span><span class="sheet-item-meta" data-pick="both"></span></div>
+    <div class="sheet-item" id="dx-delstyle-close"><span class="sheet-item-label">إغلاق</span></div>
   </div>
 </div>
 
@@ -3622,7 +3660,15 @@ async function selfEnrolEpochs(groupId){
     el.classList.remove('swiping','swipe-armed');
   }
 
-  let lastTapId = '', lastTapAt = 0;
+  /* How a message is deleted is the person's choice: swipe, button, or both (default). Swipe
+     LEFT deletes; swipe RIGHT stays the reply gesture it has always been, so choosing «بالسحب»
+     never takes reply away, and choosing «بالزرار» simply stops the left swipe from deleting. */
+  function delStyle(){
+    try { var v = localStorage.getItem('dx_delstyle'); return (v === 'swipe' || v === 'button') ? v : 'both'; }
+    catch(e){ return 'both'; }
+  }
+  window.__dxDelStyle = delStyle;
+  let lastTapId = '', lastTapAt = 0, armedDel = false;
   wrap.addEventListener('pointerdown', (e)=>{
     const el = e.target.closest('.msg');
     if(!el || e.target.closest('a')) return;
@@ -3648,6 +3694,17 @@ async function selfEnrolEpochs(groupId){
     if(!dragging && Math.abs(my) > 12 && Math.abs(my) > Math.abs(mx)){ clearTimeout(timer); target = null; return; }
     if(!dragging && Math.abs(mx) > 12 && Math.abs(mx) > Math.abs(my)){ clearTimeout(timer); dragging = true; target.classList.add('swiping'); hideBar(); }
     if(!dragging) return;
+    const style = delStyle();
+    const own = target.classList.contains('user');
+    if(style !== 'button' && own && mx < 0){
+      const neg = Math.max(mx, -84);
+      target.style.transform = 'translateX(' + neg + 'px)';
+      armedDel = neg <= -65;
+      armed = false;
+      target.classList.remove('swipe-armed');
+      return;
+    }
+    armedDel = false;
     dx = Math.max(0, Math.min(mx, 84));
     target.style.transform = 'translateX(' + dx + 'px)';
     armed = dx >= 65;
@@ -3659,18 +3716,34 @@ async function selfEnrolEpochs(groupId){
     if(dragging && target){
       const el = target;
       const wasArmed = armed;
-      reset(el);
-      if(wasArmed){
+      const wasDel = armedDel;
+      if(wasDel){
         const id = el.dataset.msgId;
-        if(id) startReply(id, msgName(el), msgText(el));
+        el.classList.add('dx-swipe-out');
+        setTimeout(()=>{ el.classList.add('dx-gone'); }, 160);
+        setTimeout(()=>{ try { el.remove(); } catch(_){} }, 420);
+        if(id) deleteOwnMessage(id);
+      } else {
+        reset(el);
+        if(wasArmed){
+          const id = el.dataset.msgId;
+          if(id) startReply(id, msgName(el), msgText(el));
+        }
       }
     }
-    dragging = false; armed = false; target = null;
+    dragging = false; armed = false; armedDel = false; target = null;
   }
   wrap.addEventListener('pointerup', endGesture, {passive:true});
   wrap.addEventListener('pointercancel', ()=>{ clearTimeout(timer); reset(target); dragging=false; target=null; }, {passive:true});
   wrap.addEventListener('scroll', ()=>hideBar(), {passive:true});
   document.addEventListener('pointerdown', (e)=>{ if(!bar.contains(e.target)) hideBar(); }, {passive:true});
+  /* The bar is built once; its delete button is hidden while the choice is «بالسحب». */
+  const _showBar = showBar;
+  showBar = function(el){
+    _showBar(el);
+    const del = bar.querySelector('button[data-act="delete"]');
+    if(del) del.style.display = (delStyle() === 'swipe') ? 'none' : '';
+  };
 
   bar.addEventListener('click', (e)=>{
     const b = e.target.closest('button');
@@ -3681,7 +3754,12 @@ async function selfEnrolEpochs(groupId){
     hideBar();
     if(!el) return;
     if(act === 'reply') startReply(id, msgName(el), msgText(el));
-    if(act === 'delete') deleteOwnMessage(id);
+    if(act === 'delete'){
+      if(delStyle() === 'swipe'){ UI.toast('الحذف عندك بالسحب — اسحب الرسالة لليسار', 'info', 5000); return; }
+      el.classList.add('dx-gone');
+      setTimeout(()=>{ try { el.remove(); } catch(_){} }, 300);
+      deleteOwnMessage(id);
+    }
   });
 })();
 /* A long thread gets one way back to the newest message. */
@@ -5025,6 +5103,177 @@ document.addEventListener('keydown', e=>{
 (async ()=>{
   const restored = await restoreSession();
   if(!restored){ showLogin(false); }
+})();
+
+/* ============ ROUND: ticks, typing, presence heartbeat, delete style ============ */
+/* Ticks are derived from the conversation, not from read state: one grey tick on a message of
+   mine once it is written, and two blue ones as soon as a message from the other side exists
+   after it. The person learns that the other side replied, and nothing about whether they
+   opened the thread. seen/seenAt keep doing their own job elsewhere and are not read here. */
+function dxRecomputeTicks(){
+  const wrap = document.getElementById('messages-wrap');
+  if(!wrap) return;
+  const rows = Array.from(wrap.querySelectorAll('.msg[data-msg-id]'));
+  let seenPeerAfter = false;
+  for(let i = rows.length - 1; i >= 0; i--){
+    const el = rows[i];
+    const mine = el.classList.contains('user');
+    if(!mine){ seenPeerAfter = true; continue; }
+    let tick = el.querySelector('.dx-tick');
+    if(!tick){
+      tick = document.createElement('span');
+      tick.className = 'dx-tick';
+      const host = el.querySelector('.msg-time') || el;
+      host.appendChild(tick);
+    }
+    const two = seenPeerAfter;
+    tick.classList.toggle('read', two);
+    tick.innerHTML = two
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="2 13 6 17 13 8"/><polyline points="10 13 14 17 22 6"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 13 9 18 20 6"/></svg>';
+  }
+}
+
+/* The typing marker: a number on this person's own thread document, read by the admin, and
+   ignored after five seconds so a crashed app cannot leave «بيكتب…» on anyone's screen. */
+const DX_TYPING_TTL = 5000;
+let _dxTypingSent = 0, _dxTypingHide = null;
+function dxPingTyping(){
+  if(State.tab !== 'private' || !State.user) return;
+  const now = Date.now();
+  if(now - _dxTypingSent < 3000) return;
+  _dxTypingSent = now;
+  updateDoc(doc(db,'threads',State.user.uid), { typingAt: now }).catch(function(e){
+    State.keyErrors = State.keyErrors || {};
+    State.keyErrors['typing'] = (e && (e.code || e.message)) || 'failed';
+  });
+}
+function dxShowPeerTyping(on){
+  let el = document.getElementById('dx-peer-typing');
+  const host = document.getElementById('chat-header') || document.querySelector('.chat-header');
+  if(!on){ if(el) el.remove(); return; }
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'dx-peer-typing';
+    el.className = 'dx-typing';
+    el.innerHTML = '<span></span><span></span><span></span>';
+    if(host && host.parentNode) host.parentNode.insertBefore(el, host.nextSibling);
+    else if(host) host.appendChild(el);
+  }
+}
+function dxWatchTyping(){
+  const uid = State.user && State.user.uid;
+  if(!uid) return;
+  if(State.dxUnsubTyping){ try { State.dxUnsubTyping(); } catch(_){} State.dxUnsubTyping = null; }
+  try {
+    State.dxUnsubTyping = onSnapshot(doc(db,'threads',uid), function(snap){
+      const t = snap.exists() ? Number((snap.data() || {}).typingAt || 0) : 0;
+      const live = t && (Date.now() - t) < DX_TYPING_TTL;
+      dxShowPeerTyping(live);
+      if(_dxTypingHide) clearTimeout(_dxTypingHide);
+      if(live) _dxTypingHide = setTimeout(function(){ dxShowPeerTyping(false); }, DX_TYPING_TTL);
+    }, function(err){
+      State.keyErrors = State.keyErrors || {};
+      State.keyErrors['typingRead'] = (err && err.code) || 'failed';
+    });
+  } catch(e){}
+}
+
+/* Presence: the app says when it was last here, not that it is here. One write a minute while
+   the app is visible, which the accounts rule already allows the owner to make. */
+function dxHeartbeat(){
+  if(!State.user) return;
+  const beat = function(){
+    if(document.visibilityState !== 'visible') return;
+    updateDoc(doc(db,'accounts',State.user.uid), { lastSeenAt: serverTimestamp() }).catch(function(){});
+  };
+  beat();
+  setInterval(beat, 60000);
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'visible') beat(); });
+}
+
+/* The settings row for the delete style, and the bubble entrance for messages that arrive while
+   the thread is open. */
+(function(){
+  const KEY = 'dx_delstyle';
+  const LABEL = { swipe: 'بالسحب', button: 'بالزرار', both: 'الاتنين' };
+  const row = document.getElementById('dx-delstyle-row');
+  const sheet = document.getElementById('dx-delstyle-sheet');
+  const stateEl = document.getElementById('dx-delstyle-state');
+  function pref(){
+    try { const v = localStorage.getItem(KEY); return (v === 'swipe' || v === 'button') ? v : 'both'; }
+    catch(e){ return 'both'; }
+  }
+  function paint(){
+    const p = pref();
+    if(stateEl) stateEl.textContent = LABEL[p];
+    ['swipe','button','both'].forEach(function(k){
+      const el = document.getElementById('dx-del-' + k);
+      if(!el) return;
+      const mark = el.querySelector('[data-pick]');
+      if(mark) mark.textContent = (k === p) ? '\u2713' : '';
+      el.classList.toggle('current', k === p);
+    });
+  }
+  function close(){ if(sheet) sheet.classList.remove('show'); }
+  if(row) row.addEventListener('click', function(){ paint(); if(sheet) sheet.classList.add('show'); });
+  ['swipe','button','both'].forEach(function(k){
+    const el = document.getElementById('dx-del-' + k);
+    if(el) el.addEventListener('click', function(){
+      try { localStorage.setItem(KEY, k); } catch(e){}
+      paint(); close();
+      UI.toast('الحذف بقى ' + LABEL[k], 'success', 4000);
+    });
+  });
+  const c = document.getElementById('dx-delstyle-close');
+  if(c) c.addEventListener('click', close);
+  paint();
+  window.__dxDelStylePref = pref;
+
+  /* Bubble entrance + ticks: one observer covers both, and only for messages added after the
+     thread is on screen, so opening a long thread does not animate its whole history. */
+  const wrap = document.getElementById('messages-wrap');
+  if(wrap){
+    let first = true;
+    new MutationObserver(function(muts){
+      let added = false;
+      muts.forEach(function(mu){
+        mu.addedNodes.forEach(function(n){
+          if(n.nodeType === 1 && n.classList && n.classList.contains('msg') && !first){
+            n.classList.add('dx-in');
+            added = true;
+          }
+        });
+      });
+      first = false;
+      if(added) dxRecomputeTicks();
+    }).observe(wrap, { childList: true });
+  }
+})();
+
+/* typing ping + listener when a private thread is on screen */
+(function(){
+  const input = els.composer;
+  if(input){
+    input.addEventListener('input', function(){
+      if(String(input.value || '').trim().length) dxPingTyping();
+    });
+  }
+  const origOpen = window.__dxOnThreadOpen;
+  document.addEventListener('dexter:thread-open', function(){ dxWatchTyping(); });
+  setInterval(function(){
+    if(State.tab === 'private' && State.user) dxWatchTyping();
+  }, 4000);
+})();
+
+/* start the heartbeat once there is a session */
+(function(){
+  let n = 0;
+  (function wait(){
+    if(State.user){ dxHeartbeat(); dxRecomputeTicks(); return; }
+    if(++n > 60) return;
+    setTimeout(wait, 500);
+  })();
 })();
 </script>
 
